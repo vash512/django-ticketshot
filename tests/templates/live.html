@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><title>Live</title>
+  <style>body { margin: 0; background: #ffffff; }</style>
+</head>
+<body>
+  <p id="mail">ana@example.test</p>
+  <div id="host"></div>
+  <script>
+    document.getElementById('host').attachShadow({ mode: 'open' }).innerHTML =
+      '<p>luis@example.test</p>';
+    // Rewrites the email, and turns red if it runs after the mask.
+    setInterval(() => {
+      const mail = document.getElementById('mail');
+      if (mail.textContent.includes('•')) document.body.style.background = '#ff0000';
+      mail.textContent = 'ana@example.test';
+    }, 10);
+  </script>
+</body>
+</html>

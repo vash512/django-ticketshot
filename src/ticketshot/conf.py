@@ -24,6 +24,7 @@ REDIRECT = "redirect"
 IMAGE_FORMATS = ("WEBP", "PNG", "JPEG")
 POSITIONS = ("bottom-right", "bottom-left")
 MASK_PATTERNS = ("email", "phone")
+LOGIN_KEYS = ("username", "password")
 _KEY_PREFIX = re.compile(r"[A-Za-z]{1,10}")
 _PROJECT = re.compile(r"[A-Za-z0-9_-]{1,60}")
 
@@ -163,6 +164,19 @@ def _permission_class(name, value):
     return value
 
 
+def _login(name, value):
+    """Accept `{"username": …, "password": …}`, a function returning it, or its path."""
+    if not value:
+        return None
+    if isinstance(value, dict):
+        if not all(isinstance(value.get(key), str) and value[key] for key in LOGIN_KEYS):
+            raise ImproperlyConfigured(
+                _("%(setting)s[%(name)r] needs a non-empty 'username' and 'password'.") %
+                {"setting": SETTING, "name": name})
+        return {key: value[key] for key in LOGIN_KEYS}
+    return _function(name, value)
+
+
 def _text_or_function(name, value):
     return value if callable(value) else _text(name, value)
 
@@ -175,8 +189,9 @@ def _revision(name, value):
     return _text(name, value) or None
 
 
-def _option(default, parse):
-    return field(default=default, metadata={"parse": parse})
+def _option(default, parse, *, shown=True):
+    """A Config field; `shown=False` keeps a secret out of its repr."""
+    return field(default=default, repr=shown, metadata={"parse": parse})
 
 
 # --------------------------------------------------------------- options
@@ -196,6 +211,12 @@ class Config:
     # Review branch and deployment URL.
     review_branch: str = _option("", _text)
     review_url: str = _option("", _text)
+    # Markdown file that `ticketshot_pull` creates or merges into, relative to
+    # BASE_DIR unless absolute.
+    pending_file: str = _option("TICKETS.md", _required_text(500))
+    # Service user for `ticketshot_capture`. Only sent to REVIEW_URL or to this
+    # machine.
+    capture_login: Any = _option(None, _login, shown=False)
     # Width in pixels below which the bar suggests Mobile.
     device_breakpoint: int = _option(768, _positive)
     # Server-side debug records for recordings.

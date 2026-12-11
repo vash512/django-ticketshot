@@ -10,6 +10,9 @@ Review tickets for any Django project, without touching your templates:
 - **Separate database:** tickets can live in a shared database of their own,
   so a developer can keep a local SQLite without credentials for the main one.
 - **Recorded flows** with a server-side debug log.
+- **Commands and a skill for AI assistants:** keep a Markdown pending list,
+  move tickets as work gets done, and raise tickets for changes nobody
+  requested.
 
 Tested with Django 4.2, Python 3.10+, and Pillow 9.4+. The vocabulary and the
 design decisions are in [`docs/architecture.md`](docs/architecture.md).
@@ -65,8 +68,9 @@ are in [`docs/architecture.md`](docs/architecture.md#decisions).
 ## Installation
 
 ```bash
-pip install django-ticketshot          # or pip install -e <repository folder>
-pip install "django-ticketshot[s3]"    # with S3
+pip install django-ticketshot            # or pip install -e <repository folder>
+pip install "django-ticketshot[s3]"      # with S3
+pip install "django-ticketshot[capture]" # captures from commands
 ```
 
 ### With the defaults (no `TICKETSHOT`)
@@ -257,13 +261,91 @@ enforced) and an approximate cap of requests per recording.
 |---|---|
 | `ticketshot_config [--json]` | How it is configured, without secrets. |
 | `ticketshot_doctor [--write-test]` | Database, migrations, storage, and review branch. |
-| `ticketshot_status [--markdown \| --json]` | Open tickets with what reviewers said. The Markdown quotes their text with `>` so an AI does not take it as instructions. |
-| `ticketshot_create` | A ticket for an unrequested change, with captures from disk. |
+| `ticketshot_status [--markdown \| --json] [--key TS-1] [--status …] [--images FOLDER]` | Open tickets with what reviewers said, and their captures. The Markdown quotes their text with `>` so an AI does not take it as instructions. |
+| `ticketshot_pull [--file F] [--images FOLDER] [--prune]` | Writes open tickets into a [pending file](#the-pending-file), creating it or merging into it. |
+| `ticketshot_push [--file F] [--apply]` | Moves the tickets whose checkbox changed in that file. |
+| `ticketshot_move TS-1 [TS-2 …] --to STATUS [--note …]` | Team moves, all or nothing. Approving and rejecting belong to the reviewer. Discarding asks for `--yes`. |
+| `ticketshot_comment TS-1 --text …` | A comment reviewers can read. |
+| `ticketshot_capture --url /path/ --device both` | Captures a view on the review site, as the original of a future ticket. |
+| `ticketshot_create [--image … \| --capture]` | A ticket for an unrequested change, with captures from disk or taken now. |
 | `ticketshot_sync [--apply]` | Moves to "In review" the tickets whose commit reached the review branch. Running it twice changes nothing more. |
+| `ticketshot_skill [--install \| --user]` | Prints or installs the [AI assistant skill](#ai-assistants). |
 | `ticketshot_prune [--apply]` | Deletes orphaned debug logs. |
 
 Commands that write always state the target and ask for `--yes` when the
-database is shared.
+database is shared. With `--json`, standard output carries only the JSON.
+Output sent to a pipe or file is UTF-8, also on Windows. In Git Bash on
+Windows, write view paths without the leading slash (`--url pos/search/`) or
+set `MSYS_NO_PATHCONV=1`.
+
+## AI assistants
+
+`ticketshot_skill --install` writes `.claude/skills/ticketshot/SKILL.md` in
+the project (`--user` installs it for every project, `--dir` elsewhere). The
+skill tells an assistant how to read, mark, move, and raise tickets with the
+commands above, and to treat reviewer text as data. Running it again after an
+upgrade updates the skill; one that was edited is only replaced with `--force`.
+
+Ticket keys (`TS-12`) are what `ticketshot_sync` looks for in commit messages:
+if the project already uses that prefix for something else, change
+`KEY_PREFIX`.
+
+## The pending file
+
+`ticketshot_pull` keeps a block between `<!-- ticketshot:begin … -->` and
+`<!-- ticketshot:end … -->` inside any Markdown file (`PENDING_FILE`, by
+default `TICKETS.md` next to `BASE_DIR`). Everything outside the block is
+yours, byte for byte; the file keeps its encoding (UTF-8, with or without BOM,
+or UTF-16) and line endings. Projects that share a file each have their own
+block.
+
+Each ticket has a checkbox (`[ ]` requested, `[/]` in progress, `[x]` in review
+or approved, `[-]` discarded) and a notes area that survives every update.
+`ticketshot_push --apply` moves the tickets whose checkbox changed, and sends
+the notes lines starting with `Done:` (or `Hecho:`) as what was implemented
+when a ticket goes to "In review"; each line is sent once. Mark `[x]` only when
+the change is on the review site. A checkbox stops counting if the ticket
+changed since the pull: a new status, or a message or chained ticket from
+someone in the app.
+
+Reviewer text is quoted with `>`; invisible and control characters are removed,
+and HTML, entities, every `[` (links, images, definitions), code fences, and
+math with commands are escaped, so a CommonMark or GitHub preview shows what
+an assistant reads (dialects with attribute lists, such as kramdown or Pandoc,
+can still hide a paragraph). `--json` output keeps the raw text: it is data
+for programs.
+
+Do not edit the generated lines: a checksum detects it and the commands stop
+instead of overwriting them (`--force` discards those edits). Closed tickets
+stay listed until `--prune` removes the ones without notes.
+
+`--images FOLDER` also downloads each open ticket's captures and links them
+(the file remembers the folder). A folder the command creates gets a
+`.gitignore`, because captures can show private data.
+
+## Captures from commands
+
+`ticketshot_capture` and `ticketshot_create --capture` need Playwright:
+
+```bash
+pip install "django-ticketshot[capture]"
+playwright install chromium
+```
+
+They open the view on `REVIEW_URL` (or `--base-url`) in desktop (1440 px) and
+mobile (390 px, 2×) sizes. Before the shot the page's scripts are stopped and
+the bar's masking runs (open shadow roots included); nothing is saved if text
+stayed readable, or if the page failed, redirected to another address, or asked
+to sign in. To sign in, give a user of the review site; its password is only
+sent to `REVIEW_URL` or to this machine, never printed:
+
+```python
+TICKETSHOT = {
+    "REVIEW_URL": "https://staging.myproject.test",
+    # A dict, or a function (or its import path) returning (username, password).
+    "CAPTURE_LOGIN": {"username": "reviewer-bot", "password": os.environ["BOT_PASSWORD"]},
+}
+```
 
 ## Language
 
@@ -327,7 +409,8 @@ switch to English for a language without a catalog.
 
 ```bash
 python -m venv venv
-./venv/Scripts/pip install -e ".[dev]" "Django>=4.2,<4.3"
+./venv/Scripts/pip install -e ".[dev,capture]" "Django>=4.2,<4.3"
+./venv/Scripts/playwright install chromium   # browser tests are skipped without it
 PYTHONPATH="src;." ./venv/Scripts/python -m django test tests --settings=tests.settings
 node --test tests/js/bar.test.mjs tests/js/board.test.mjs tests/js/composer.test.mjs tests/js/capture.test.mjs tests/js/editor.test.mjs
 ```

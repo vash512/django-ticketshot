@@ -24,8 +24,16 @@ def line(info=None):
              "(%(engine)s %(where)s), images in “%(storage)s” mode.") % info
 
 
-def require_yes(command, yes, info=None):
-    info = info or describe()
-    command.stdout.write(line(info))
-    if info["remote"] and not yes:
+def check_yes(yes, info=None):
+    if (info or describe())["remote"] and not yes:
         raise CommandError(_("The ticket database is shared (remote); repeat with --yes to write."))
+
+
+def require_yes(command, yes, info=None, stream=None):
+    """Print the destination, then require --yes when it is shared.
+
+    Pass `stream` (usually stderr) to keep stdout for JSON.
+    """
+    info = info or describe()
+    (stream or command.stdout).write(line(info))
+    check_yes(yes, info)

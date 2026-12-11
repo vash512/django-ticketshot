@@ -1,0 +1,11 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Sign in</title></head>
+<body>
+  <form role="search"><input type="text" name="q"></form>
+  <form method="post"{% if request.GET.elsewhere %} action="{{ request.GET.elsewhere }}"{% endif %}>{% csrf_token %}
+    {{ form.as_p }}
+    <button type="submit">Sign in</button>
+  </form>
+</body>
+</html>

@@ -4,11 +4,12 @@ from datetime import datetime
 from pathlib import Path
 
 from django.conf import settings
-from django.core.management.base import BaseCommand, CommandError
+from django.core.management.base import CommandError
 from django.utils import timezone
 from django.utils.translation import gettext as _, gettext_lazy as _lazy
 
 from ... import conf, keys, states, users, workflow
+from ..base import TicketShotCommand
 from ..destination import require_yes
 
 SEP_FIELD = "\x1f"
@@ -73,7 +74,7 @@ def plan(by_number):
     return steps
 
 
-class Command(BaseCommand):
+class Command(TicketShotCommand):
     help = _lazy("Link commits on the review branch to tickets and move them into review.")
 
     def add_arguments(self, parser):

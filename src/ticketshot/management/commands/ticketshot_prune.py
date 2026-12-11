@@ -1,16 +1,16 @@
 """Remove debug records for recordings that were never submitted."""
 from datetime import timedelta
 
-from django.core.management.base import BaseCommand
 from django.utils import timezone
 from django.utils.translation import gettext as _, gettext_lazy as _lazy
 
 from ... import conf
 from ...models import DebugRecord
+from ..base import TicketShotCommand
 from ..destination import require_yes
 
 
-class Command(BaseCommand):
+class Command(TicketShotCommand):
     help = _lazy("Delete orphaned debug records older than N days.")
 
     def add_arguments(self, parser):

@@ -67,28 +67,42 @@ def _refresh(ticket, fresh):
     return ticket
 
 
-def _set_status(row, to, actor, kind, *, text="", data=None):
+def _set_status(row, to, actor, kind, *, text="", data=None, implementation=""):
     previous = row.status
     row.status = to
     row.closed_at = timezone.now() if states.is_closed(to) else None
-    row.save(using=conf.database(), update_fields=["status", "closed_at", "updated_at"])
+    fields = ["status", "closed_at", "updated_at"]
+    if implementation:
+        row.implementation_note = implementation
+        fields.append("implementation_note")
+    row.save(using=conf.database(), update_fields=fields)
     add_event(row, kind, actor, text=text, from_status=previous, to_status=to, data=data)
 
 
-def change_status(ticket, action, actor, *, to="", text="", data=None):
-    """Move, approve, or reject using states.next_status rules."""
+def change_status(ticket, action, actor, *, to="", text="", data=None, implementation="",
+                  guard=None):
+    """Move, approve, or reject using states.next_status rules.
+
+    `implementation` replaces what the team says it implemented. `guard`
+    receives the locked row and raises ValidationError to cancel the change.
+    """
     required = action == A.REJECT and not (data or {}).get("chained")
     text = clean_text(text, required=required, missing=_("Describe what still does not work."))
+    implementation = clean_text(implementation, required=False)
     with transaction.atomic(using=conf.database()):
         row = _locked(ticket)
+        if guard is not None:
+            guard(row)
         target = states.next_status(row.status, action, to)
-        _set_status(row, target, actor, states.EVENT[action], text=text, data=data)
+        _set_status(row, target, actor, states.EVENT[action], text=text, data=data,
+                    implementation=implementation)
     return _refresh(ticket, row)
 
 
-def set_status(ticket, to, actor, *, text=""):
+def set_status(ticket, to, actor, *, text="", implementation="", guard=None):
     """Manual status change by the team."""
-    return change_status(ticket, A.MOVE, actor, to=to, text=text)
+    return change_status(ticket, A.MOVE, actor, to=to, text=text,
+                         implementation=implementation, guard=guard)
 
 
 def approve(ticket, actor, *, text=""):
@@ -103,7 +117,17 @@ def reject(ticket, actor, *, text, chained=None):
 
 def comment(ticket, actor, *, text):
     text = clean_text(text, required=True, missing=_("Write a comment."))
-    return add_event(ticket, states.EventKind.COMMENT, actor, text=text)
+    # Locked, so a guarded status change sees every earlier message.
+    with transaction.atomic(using=conf.database()):
+        _locked(ticket)
+        return add_event(ticket, states.EventKind.COMMENT, actor, text=text)
+
+
+def chain(parent, child, actor):
+    """Record on the parent that a new ticket was chained to it."""
+    with transaction.atomic(using=conf.database()):
+        _locked(parent)
+        return add_event(parent, states.EventKind.CHAINED, actor, data={"child": child.key})
 
 
 def set_template(ticket, actor, *, template, tags):

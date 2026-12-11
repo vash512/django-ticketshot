@@ -31,13 +31,18 @@ class CreateCommandTests(TicketShotTestCase):
         (self.folder / "antes-celular.png").write_bytes(png(390, 844))
 
     def test_skill_ticket_with_both_devices(self):
-        out = run("ticketshot_create", "--url", "/item/5/", "--device", "both",
-                  "--image", f"desktop={self.folder / 'antes-escritorio.png'}",
-                  "--image", f"mobile={self.folder / 'antes-celular.png'}",
-                  "--note", "Se reacomodó la ficha de la pieza.",
-                  "--implementation", "POS-03: filtros en una fila",
-                  "--commit", "abc123", "--branch", "staging", "--json")
-        data = json.loads(out.strip().splitlines()[-1])
+        err = StringIO()
+        out = StringIO()
+        call_command("ticketshot_create", "--url", "/item/5/", "--device", "both",
+                     "--image", f"desktop={self.folder / 'antes-escritorio.png'}",
+                     "--image", f"mobile={self.folder / 'antes-celular.png'}",
+                     "--note", "Se reacomodó la ficha de la pieza.",
+                     "--implementation", "POS-03: filtros en una fila",
+                     "--commit", "abc123", "--branch", "staging", "--json",
+                     stdout=out, stderr=err)
+        # With --json, stdout is only the JSON; the destination goes to stderr.
+        data = json.loads(out.getvalue())
+        self.assertIn("pruebas", err.getvalue())
         self.assertEqual(data["key"], "TS-1")
         self.assertEqual(data["panel"], "https://staging.example.test/__ticketshot/panel/TS-1/")
         ticket = Ticket.objects.get()

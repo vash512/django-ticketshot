@@ -30,6 +30,9 @@ classifiers = [
 # `storage` mode works with any Django storage backend; S3 is the
 # recommended choice for production.
 s3 = ["django-storages[s3]>=1.13"]
+# `ticketshot_capture` drives a headless browser. Install it with
+# `playwright install chromium`.
+capture = ["playwright>=1.40"]
 dev = ["coverage>=7", "radon>=6"]
 
 [tool.setuptools.dynamic]
@@ -45,6 +48,7 @@ ticketshot = [
     "static/ticketshot/*.css",
     "static/ticketshot/bar-*/*.js",
     "static/ticketshot/vendor/*",
+    "skill/*.md",
     "locale/*/LC_MESSAGES/*.po",
     "locale/*/LC_MESSAGES/*.mo",
     "locale/*/LC_MESSAGES/*.json",

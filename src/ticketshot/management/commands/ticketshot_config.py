@@ -1,13 +1,14 @@
 """Describe ticketshot project configuration without secrets."""
 import json
+from importlib.util import find_spec
 
 from django.conf import settings
-from django.core.management.base import BaseCommand
 from django.shortcuts import resolve_url
 from django.urls import reverse
 from django.utils.translation import gettext as _, gettext_lazy as _lazy
 
-from ... import conf
+from ... import conf, pendingsync
+from ..base import TicketShotCommand
 from ..destination import describe, line
 
 
@@ -27,11 +28,14 @@ def snapshot():
         "review_url": config.review_url.rstrip("/"),
         "panel_path": reverse("ticketshot:panel"),
         "login_url": login_url,
+        "pending_file": str(pendingsync.default_path()),
+        "capture": {"login_configured": bool(config.capture_login),
+                    "playwright": find_spec("playwright") is not None},
         "destination": describe(),
     }
 
 
-class Command(BaseCommand):
+class Command(TicketShotCommand):
     help = _lazy("Show project ticketshot configuration without secrets.")
 
     def add_arguments(self, parser):
@@ -47,3 +51,7 @@ class Command(BaseCommand):
         self.stdout.write(_("Review branch: %(branch)s") % {"branch": data["review_branch"] or _("(empty)")})
         self.stdout.write(_("Review URL: %(url)s") % {"url": data["review_url"] or _("(empty)")})
         self.stdout.write(f"Login: {data['login_url']}")
+        self.stdout.write(_("Pending file: %(path)s") % {"path": data["pending_file"]})
+        self.stdout.write(_("Captures: Playwright %(playwright)s, login %(login)s") % {
+            "playwright": _("installed") if data["capture"]["playwright"] else _("missing"),
+            "login": _("configured") if data["capture"]["login_configured"] else _("(empty)")})

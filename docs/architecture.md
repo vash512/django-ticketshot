@@ -28,6 +28,9 @@
 | **Storage mode** | `media` (local disk, tests) or `storage` (a `STORAGES` alias). | `storage` |
 | **Submission hash** | A hash of a submission's content: an identical retry returns the same ticket. | `submission.submission_hash` |
 | **Permissions class** | One object that makes every access decision. | `permissions`, `TICKETSHOT["PERMISSIONS"]` |
+| **Pending file** | A Markdown file with a managed block of tickets, checkboxes, and notes. | `pendingfile`, `pendingsync`, `PENDING_FILE` |
+| **Mark** | A fingerprint of a ticket's status changes and app messages; a checkbox only counts while it matches. | `pendingsync.fingerprint` |
+| **Capture login** | A review-site user for captures from commands. | `capture`, `CAPTURE_LOGIN` |
 
 ## Module map
 
@@ -38,6 +41,9 @@ Boundaries (outside data enters here and is validated once):
 - `submission.py`: the bar's submission or the skill's arguments → `intake.NewTicket`.
 - `imaging.py`: received bytes → validated, re-encoded image (no metadata).
 - `revision.py`: version and commit (configuration or `.git`, never the environment).
+- `textfile.py`: the team's pending file, read and replaced in its own encoding.
+- `pendingfile.py`: that file's Markdown → a document with the project's block.
+- `management/arguments.py`: command arguments (text files, view paths, keys).
 
 Domain (pure, no database):
 
@@ -56,6 +62,18 @@ Reading and presentation:
 - `queries.py`: open tickets for a URL, news, reads.
 - `api.py` (bar), `panel.py` (board, list, and review queue),
   `admin.py` (read-only fallback).
+- `report.py`: Markdown and JSON for the team and assistants, with untrusted
+  text neutralized.
+
+Commands and assistants:
+
+- `pendingsync.py`: pulls tickets into the pending file and pushes its
+  checkboxes through `workflow`.
+- `exports.py`: local copies of captures.
+- `capture.py`: captures a view with Playwright (optional) and the bar's
+  `mask.js`.
+- `management/commands/` (all `management/base.TicketShotCommand`, UTF-8 when
+  piped) and `skill/SKILL.md`, installed by `ticketshot_skill`.
 
 Infrastructure:
 
@@ -215,6 +233,31 @@ browser; `editor`, `composer`, `compare`, `ask`, and `bar` are the interface.
   ticketshot's own views and what it adds to a page (the bar and the debug
   record), and a Spanish variant is left active because it already reads the
   `es` catalog.
+
+- **The pending file is the team's (2026-11-30).** Commands only own a marked
+  block per project. Each ticket keeps a notes area; checksums over everything
+  else make any other edit stop the command instead of being overwritten
+  (`--force` discards it). Writes keep encoding and line endings, are atomic,
+  and abort if the file changed meanwhile. Reviewer text is quoted with `>`,
+  single values are flattened to one line, and `<!--` is escaped, so nothing a
+  reviewer or a page writes can forge a marker, a checkbox, or hidden text.
+- **A checkbox is an intention about what was seen.** It only applies while the
+  ticket's mark (status changes plus messages and chained tickets from app
+  users) is unchanged, checked again with the row locked; comments and chains
+  lock the row too, so none slips between the check and the move. Messages
+  written by commands do not cancel it. Discarding is never done from the file,
+  and approving or rejecting is not offered to commands at all: the reviewer
+  decides in the app.
+- **Capture logins stay home.** The capture user's password is only sent to
+  `REVIEW_URL`'s origin or a loopback host, never to a login form that posts to
+  another site, so a ticket that asks an assistant to capture another address
+  cannot leak it. A capture is discarded when the view fails, redirects to
+  another address, or asks to sign in. Playwright is optional.
+- **A captured page is frozen before masking.** The bar masks a copy of the
+  DOM; a command masks the live page, so it stops the page's scripts first
+  (`Emulation.setScriptExecutionDisabled`), masks it with the bar's `mask.js`
+  (open shadow roots included), and saves the image only if a second pass finds
+  nothing readable.
 
 ## How it got here
 

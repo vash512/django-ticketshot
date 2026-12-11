@@ -106,7 +106,7 @@ def _link_parent(parent, child, actor, reject):
             workflow.reject(parent, actor, text="", chained=child)
         except states.TransitionError:
             pass  # Another reviewer moved it first; retain only the chain.
-    workflow.add_event(parent, states.EventKind.CHAINED, actor, data={"child": child.key})
+    workflow.chain(parent, child, actor)
 
 
 def _claim_debug_records(ticket):

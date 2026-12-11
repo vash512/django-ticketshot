@@ -1,5 +1,7 @@
 from django.contrib import admin
+from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import Group
+from django.contrib.auth.views import LoginView
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import render
 from django.template.defaultfilters import floatformat
@@ -68,8 +70,22 @@ def locale_probe(request):
         f"<html><body><p id='probe'>{get_language()}|{floatformat(6, 2)}</p></body></html>")
 
 
+@login_required
+def private_page(request):
+    """A signed-in view with data a capture must hide."""
+    return render(request, "private.html")
+
+
+def live_page(request):
+    """A page whose scripts keep rewriting private data."""
+    return render(request, "live.html")
+
+
 urlpatterns = [
     path("admin/", admin.site.urls),
+    path("login/", LoginView.as_view(template_name="login.html"), name="login"),
+    path("private/", private_page, name="private"),
+    path("live/", live_page, name="live"),
     path("__ticketshot/", include("ticketshot.urls")),
     path("page/", page, name="page"),
     path("item/<int:pk>/", page, name="item"),

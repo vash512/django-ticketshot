@@ -3,17 +3,17 @@ import uuid
 
 from django.conf import settings
 from django.core.files.base import ContentFile
-from django.core.management.base import BaseCommand
 from django.db import connections
 from django.db.migrations.executor import MigrationExecutor
 from django.utils.translation import gettext as _, gettext_lazy as _lazy
 
 from ... import conf, storage
 from ...checks import ROUTER_PATH
+from ..base import TicketShotCommand
 from ..destination import line
 
 
-class Command(BaseCommand):
+class Command(TicketShotCommand):
     help = _lazy("Check whether ticketshot is ready and report missing setup.")
 
     def add_arguments(self, parser):
