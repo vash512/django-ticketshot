@@ -45,6 +45,9 @@ def ticket_json(ticket, user):
         "kindLabel": ticket.get_kind_display(),
         "device": ticket.device,
         "deviceLabel": ticket.get_device_display(),
+        "priority": ticket.priority,
+        "priorityLabel": ticket.get_priority_display(),
+        "order": ticket.board_order,
         "note": ticket.note[:400],
         "author": ticket.author_label,
         "created": ticket.created_at.isoformat(),
@@ -149,8 +152,14 @@ def _template(ticket, actor, post):
     return _("Reproducible URL saved.")
 
 
+def _priority(ticket, actor, post):
+    workflow.set_priority(ticket, actor, priority=post.get("priority", ""))
+    return _("%(key)s now has “%(priority)s” priority.") % {
+        "key": ticket.key, "priority": ticket.get_priority_display()}
+
+
 HANDLERS = {A.COMMENT: _comment, A.APPROVE: _approve, A.REJECT: _reject,
-            A.MOVE: _move, A.TEMPLATE: _template}
+            A.MOVE: _move, A.TEMPLATE: _template, A.PRIORITY: _priority}
 
 
 @require_POST

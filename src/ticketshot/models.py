@@ -1,4 +1,5 @@
 """Review ticket models and append-only history."""
+import calendar
 import logging
 
 from django.db import models, transaction
@@ -41,6 +42,7 @@ class Ticket(models.Model):
     Status = states.Status
     Device = states.Device
     Source = states.Source
+    Priority = states.Priority
     OPEN = states.OPEN
 
     project = models.CharField(_lazy("project"), max_length=60, db_index=True)
@@ -52,6 +54,8 @@ class Ticket(models.Model):
                               default=Device.DESKTOP)
     source = models.CharField(_lazy("source"), max_length=8, choices=Source.choices,
                               default=Source.BAR)
+    priority = models.PositiveSmallIntegerField(_lazy("priority"), choices=Priority.choices,
+                                                default=Priority.NORMAL, db_index=True)
     note = models.TextField(_lazy("note"))
     # A chained ticket may be a new-capture rejection or related change.
     parent = models.ForeignKey(
@@ -131,6 +135,13 @@ class Ticket(models.Model):
         return f"{conf.current().key_prefix}-{self.number}"
 
     @property
+    def board_order(self):
+        """Priority, last change in microseconds, and id: the panel's order."""
+        changed = self.updated_at
+        stamp = calendar.timegm(changed.utctimetuple()) * 1_000_000 + changed.microsecond
+        return f"{self.priority},{stamp},{self.pk}"
+
+    @property
     def is_open(self):
         return states.is_open(self.status)
 
@@ -156,6 +167,9 @@ class TicketImage(models.Model):
     edited = models.BooleanField(_lazy("annotated before sending"), default=False)
     redactions = models.PositiveSmallIntegerField(_lazy("redacted areas"), default=0)
     caption = models.CharField(_lazy("image comment"), max_length=500, blank=True)
+    # Text marks the image still shows. Nullable so servers on an older
+    # version can keep writing to a shared database after the migration.
+    annotation_texts = models.JSONField(_lazy("text on the capture"), null=True, blank=True)
     page_url = models.TextField(_lazy("capture URL"), blank=True)
     page_title = models.CharField(_lazy("title"), max_length=300, blank=True)
     view_name = models.CharField(_lazy("view"), max_length=200, blank=True)

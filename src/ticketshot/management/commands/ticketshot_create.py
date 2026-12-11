@@ -14,6 +14,8 @@ from ..destination import check_yes, describe, require_yes
 from .ticketshot_capture import add_capture_options, take
 
 IMAGE_DEVICES = tuple(states.IMAGE_DEVICES)
+# Command-line names of the priority levels.
+PRIORITIES = {p.name.lower(): p for p in states.Priority}
 
 
 def parse_image(raw, ticket_device):
@@ -65,6 +67,8 @@ class Command(TicketShotCommand):
         parser.add_argument("--status", default=states.Status.IN_PROGRESS,
                             choices=list(states.SKILL_START),
                             help=_("Initial status (defaults to In progress)."))
+        parser.add_argument("--priority", default="normal", choices=list(PRIORITIES),
+                            help=_("How soon the change matters (defaults to normal)."))
         parser.add_argument("--yes", action="store_true", help=_("Confirm writing to the shared database."))
         parser.add_argument("--dry-run", action="store_true", help=_("Validate without writing."))
         parser.add_argument("--json", action="store_true", help=_("JSON output."))
@@ -92,7 +96,8 @@ class Command(TicketShotCommand):
             actor=users.Actor.named(options["author"]), implementation=options["implementation"],
             parent_key=options["parent"], template=options["template"],
             tags=urltemplate.parse_tags(parse_tag_args(options["tag"])), status=options["status"],
-            base_url=base_url, revision=revision)
+            base_url=base_url, revision=revision,
+            priority_level=PRIORITIES[options["priority"]])
         return new, raws
 
     def handle(self, *args, **options):

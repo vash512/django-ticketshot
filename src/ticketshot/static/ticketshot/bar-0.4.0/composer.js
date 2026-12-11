@@ -3,10 +3,28 @@
  * and submission.
  */
 import { t } from './i18n.js';
-import { redactionCount } from './draw.js';
+import { redactionCount, visibleTexts } from './draw.js';
 import { DEVICE_LABELS, esc, relUrl, shorten } from './util.js';
 
 const ROLE_LABELS = { manual: 'Capture', start: 'Start', step: 'Step', end: 'End' };
+const IMAGE_DEVICES = [['', 'Not given'], ['desktop', DEVICE_LABELS.desktop], ['mobile', DEVICE_LABELS.mobile]];
+
+/** An uploaded image may show any device: the reviewer says which. */
+function uploadDeviceHtml(img) {
+  if (img.method !== 'upload') return '';
+  return '<label class="ts-card-device">' + t('Device') + ' <select name="ts-image-device" data-id="' + esc(img.id) + '">' +
+    IMAGE_DEVICES.map(function (item) {
+      return '<option value="' + item[0] + '"' + ((img.device || '') === item[0] ? ' selected' : '') + '>' +
+        t(item[1]) + '</option>';
+    }).join('') + '</select></label>';
+}
+// Same values as the server's priority levels.
+const PRIORITY_LABELS = { 1: 'Low', 2: 'Normal', 3: 'High', 4: 'Urgent' };
+const NORMAL = 2;
+const MISSING_HINTS = {
+  desktop: 'There is no desktop capture yet: capture it too, or choose another device.',
+  mobile: 'There is no mobile capture yet: capture it too, or choose another device.'
+};
 
 // ---------------------------------------------------------------- puras
 
@@ -50,9 +68,16 @@ function recordingSentHtml(draft, cfg) {
     (cfg.recordingCookie ? t('<p class="ts-note">During the flow, the server saved a technical log of each request for debugging. Only the team can see it.</p>') : '');
 }
 
+/** Whether any capture carries text that will also be sent as text. */
+export function sendsTexts(draft) {
+  return (draft.images || []).some(function (img) { return visibleTexts(img.ops).length > 0; });
+}
+
 export function sentHtml(draft, cfg) {
   return t('<fieldset class="ts-fieldset"><legend>Also sent</legend>') +
       '<ul class="ts-sent">' +
+        '<li data-sends-texts' + (sendsTexts(draft) ? '' : ' hidden') + '>' +
+          t('What you wrote on the captures, also as text.') + '</li>' +
         t('<li>The URL and title of each capture.</li>') +
         t('<li>The view, its templates and timings, according to the server.</li>') +
         t('<li>Your user: ') + esc(cfg.user) + '.</li>' +
@@ -69,7 +94,37 @@ function deviceHtml(device) {
     ['desktop', 'mobile', 'both'].map(function (d) {
       return '<label class="ts-seg-opt"><input type="radio" name="ts-device" value="' + d + '"' +
              (d === device ? ' checked' : '') + '><span>' + t(DEVICE_LABELS[d]) + '</span></label>';
-    }).join('') + '</div></fieldset>';
+    }).join('') + '</div></fieldset><p class="ts-note" data-device-hint hidden></p>';
+}
+
+/**
+ * Devices the ticket names that no capture shows. A capture without a
+ * device could be any of them, so it hides the gap (as on the server).
+ */
+export function missingDevices(device, images) {
+  const devices = (images || []).map(function (img) { return img.device || ''; });
+  if (!devices.length || devices.some(function (d) { return !d; })) return [];
+  const wanted = device === 'both' ? ['desktop', 'mobile'] : [device];
+  return wanted.filter(function (d) { return devices.indexOf(d) < 0; });
+}
+
+export function deviceHint(device, images) {
+  return missingDevices(device, images).map(function (d) { return t(MISSING_HINTS[d]); }).join(' ');
+}
+
+/** A known priority level; anything else is Normal. */
+export function priorityValue(value) {
+  const number = Number(value);
+  return PRIORITY_LABELS[number] ? number : NORMAL;
+}
+
+function priorityHtml(priority) {
+  const current = priorityValue(priority);
+  return t('<label class="ts-field"><span>How soon does it matter?</span>') + '<select name="ts-priority" data-priority>' +
+    Object.keys(PRIORITY_LABELS).map(function (value) {
+      return '<option value="' + value + '"' + (Number(value) === current ? ' selected' : '') + '>' +
+             t(PRIORITY_LABELS[value]) + '</option>';
+    }).join('') + '</select></label>';
 }
 
 /**
@@ -102,7 +157,7 @@ export function composerHtml(draft, cfg, device, relation) {
         t('<label class="ts-field"><span>What you want to change and where</span>') +
           '<textarea rows="4" maxlength="' + cfg.limits.noteLength + '" data-note ' +
           'placeholder="' + placeholder + '"></textarea></label>' +
-        deviceHtml(device) + relation +
+        deviceHtml(device) + priorityHtml(draft.priority) + relation +
         t('<p class="ts-section-title">This is how the images will be sent</p>') +
         '<ol class="ts-grid" data-grid></ol>' +
         sentHtml(draft, cfg) +
@@ -129,8 +184,9 @@ export function cardHtml(draft, img, i) {
   return '<li class="ts-card">' +
     '<button type="button" class="ts-card-img" data-act="edit" data-id="' + img.id +
     t('" aria-label="Edit capture ') + (i + 1) + t('"><img alt="Capture ') + (i + 1) + '" data-thumb="' + img.id + '"></button>' +
-    '<div class="ts-card-meta"><strong>' + (i + 1) + ' · ' + t(ROLE_LABELS[img.role]) + '</strong>' +
-      '<span>' + esc(relUrl(img.pageUrl)) + '</span>' + editsHtml(img) +
+    '<div class="ts-card-meta"><strong>' + (i + 1) + ' · ' +
+      (img.method === 'upload' ? t('Uploaded image') : t(ROLE_LABELS[img.role])) + '</strong>' +
+      (img.pageUrl ? '<span>' + esc(relUrl(img.pageUrl)) + '</span>' : '') + editsHtml(img) + uploadDeviceHtml(img) +
       (img.caption ? '<p class="ts-card-caption">' + esc(img.caption) + '</p>' : '') +
     '</div>' +
     '<div class="ts-card-actions">' +
@@ -148,6 +204,7 @@ export function composerChoices(fields, defaultDevice) {
   return {
     logs: !!fields.logs, events: !!fields.events,
     device: fields.device || defaultDevice,
+    priority: priorityValue(fields.priority),
     parent: fields.parent || '',
     rejectParent: !!(fields.reject && fields.rejectShown)
   };
@@ -242,7 +299,24 @@ export class Composer {
 
   onChange(event) {
     const target = event.target;
-    if (target.name === 'ts-device') { this.draft.device = target.value; this.drafts.save(this.draft); }
+    if (target.name === 'ts-image-device') {
+      const img = this.draft.images.find(function (item) { return item.id === target.dataset.id; });
+      if (img) {
+        img.device = target.value;
+        this.drafts.save(this.draft);
+        this.syncDeviceHint();
+      }
+      return;
+    }
+    if (target.name === 'ts-device') {
+      this.draft.device = target.value;
+      this.drafts.save(this.draft);
+      this.syncDeviceHint();
+    }
+    if (target.name === 'ts-priority') {
+      this.draft.priority = priorityValue(target.value);
+      this.drafts.save(this.draft);
+    }
     if (!target.matches('[data-parent]')) return;
     this.draft.parent = target.value;
     this.drafts.save(this.draft);
@@ -261,7 +335,20 @@ export class Composer {
       const grid = self.el.querySelector('[data-grid]');
       grid.innerHTML = draft.images.map(function (img, i) { return cardHtml(draft, img, i); }).join('');
       self.drafts.fillThumbs(grid, draft.images);
+      self.syncDeviceHint();
+      // The captures may have been edited since the composer opened.
+      const texts = self.el.querySelector('[data-sends-texts]');
+      if (texts) texts.hidden = !sendsTexts(draft);
     });
+  }
+
+  /** Say which device the chosen one lacks a capture for, if any. */
+  syncDeviceHint() {
+    const hint = this.el.querySelector('[data-device-hint]');
+    if (!hint || !this.draft) return;
+    const device = valueOf(this.el, 'input[name="ts-device"]:checked') || this.bar.defaultDevice();
+    hint.textContent = deviceHint(device, this.draft.images);
+    hint.hidden = !hint.textContent;
   }
 
   onClick(event) {
@@ -304,6 +391,7 @@ export class Composer {
     const wrap = el.querySelector('[data-reject-wrap]');
     return composerChoices({
       device: valueOf(el, 'input[name="ts-device"]:checked'),
+      priority: valueOf(el, '[data-priority]'),
       parent: valueOf(el, '[data-parent]'),
       reject: checked(el, '[data-reject]'),
       rejectShown: !!(wrap && !wrap.hidden),

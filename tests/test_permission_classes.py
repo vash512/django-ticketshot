@@ -39,7 +39,7 @@ class StaffPermissionTests(TicketShotTestCase):
         config = config_of(self.client.get("/page/"))
         self.assertIsNotNone(config)
         self.assertEqual(config["can"], {
-            "view": False, "comment": True, "work": False,
+            "add": True, "view": False, "comment": True, "work": False,
             "approve": False, "debug": False,
         })
         ticket = self.raise_ticket()
@@ -66,7 +66,7 @@ class StaffPermissionTests(TicketShotTestCase):
         inactive.save(update_fields=["is_active"])
         self.assertFalse(permissions.StaffPermissions().can_add(inactive))
         self.assertEqual(permissions.flags(inactive), {
-            "view": False, "comment": False, "work": False,
+            "add": False, "view": False, "comment": False, "work": False,
             "approve": False, "debug": False,
         })
         self.client.force_login(inactive)
@@ -111,7 +111,7 @@ class ReplacementTests(TicketShotTestCase):
             self.assertFalse(conf.permissions().show_bar(type("Request", (), {"user": user})()))
             self.assertFalse(conf.permissions().can_add(user))
             self.assertEqual(permissions.flags(user), {
-                "view": False, "comment": False, "work": False,
+                "add": False, "view": False, "comment": False, "work": False,
                 "approve": False, "debug": False,
             })
 
@@ -123,7 +123,7 @@ class ReplacementTests(TicketShotTestCase):
         reviewer = make_user("revisora", perms=())
         with ts(PERMISSIONS=ViewOnlyPermissions):
             self.assertEqual(permissions.flags(reviewer), {
-                "view": True, "comment": False, "work": False,
+                "add": False, "view": True, "comment": False, "work": False,
                 "approve": False, "debug": False,
             })
             self.client.force_login(reviewer)
@@ -199,7 +199,7 @@ class ReplacementTests(TicketShotTestCase):
         user = make_user("comentarista", perms=())
         with ts(PERMISSIONS=OnlyComments):
             self.assertEqual(permissions.flags(user), {
-                "view": False, "comment": True, "work": False,
+                "add": False, "view": False, "comment": True, "work": False,
                 "approve": False, "debug": False,
             })
             self.assertFalse(conf.permissions().can_add(user))

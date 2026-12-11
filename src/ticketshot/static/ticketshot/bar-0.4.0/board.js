@@ -44,6 +44,38 @@ export function capturePointerIfActive(card, pointerId) {
   catch (error) { if (error.name !== 'NotFoundError') throw error; }
 }
 
+/** A card's place in the server's order: priority, last change, id. */
+function orderOf(value) {
+  // Whole numbers of any size and sign: ids may not fit in a Number.
+  return String(value || '').split(',').map((part) => (/^-?\d+$/.test(part) ? BigInt(part) : 0n));
+}
+
+/** Positive when order `a` comes before order `b`. */
+function precedes(a, b) {
+  for (let i = 0; i < 3; i += 1) {
+    const x = a[i] ?? 0n;
+    const y = b[i] ?? 0n;
+    if (x !== y) return x > y ? 1 : -1;
+  }
+  return 0;
+}
+
+/**
+ * Where a just-moved card goes in a column, in the server's order (highest
+ * priority, then latest change, then highest id): before the first card it
+ * precedes.
+ */
+export function insertionIndex(orders, order) {
+  const own = orderOf(order);
+  const index = orders.findIndex((other) => precedes(own, orderOf(other)) > 0);
+  return index < 0 ? orders.length : index;
+}
+
+/** The "View all" link of a closed column, keeping the server's priority filter. */
+export function archiveHref(filter, priority) {
+  return `?view=list&status=${filter}` + (priority ? `&priority=${encodeURIComponent(priority)}` : '');
+}
+
 export function noteForMove(from, to) {
   if (actionForMove(from, to) === 'reject') return { label: t('What is still not working?'), required: true };
   if (to === 'discarded') return { label: 'Motivo (opcional)', required: false };
@@ -314,7 +346,13 @@ export class BoardController {
     const to = result.ticket.status;
     const destination = this.columns.find((column) => column.dataset.column === to);
     if (!destination) throw new Error(t('The server returned an unknown status.'));
-    destination.querySelector('[data-cards]').prepend(card);
+    // Another tab changed its priority: its tag, filter and place are stale.
+    if (result.ticket.priority && String(result.ticket.priority) !== card.dataset.priority) {
+      this.reload();
+      return;
+    }
+    if (result.ticket.order) card.dataset.order = result.ticket.order;
+    this.placeByPriority(destination.querySelector('[data-cards]'), card);
     card.dataset.status = to;
     this.rebuildActions(card);
     this.updateColumns(from, to);
@@ -322,6 +360,16 @@ export class BoardController {
     this.updateArchiveIfNeeded(destination, to);
     this.live.textContent = result.message;
     this.focusMovedCard(card);
+  }
+
+  reload() { globalThis.location.reload(); }
+
+  /** Same order as the server: priority, then the latest change, then id. */
+  placeByPriority(cards, card) {
+    const others = [...cards.querySelectorAll('[data-key]')].filter((other) => other !== card);
+    const index = insertionIndex(others.map((other) => other.dataset.order), card.dataset.order);
+    if (index < others.length) cards.insertBefore(card, others[index]);
+    else cards.append(card);
   }
 
   updateColumns(from, to) {
@@ -377,8 +425,8 @@ export class BoardController {
   showArchiveLink(column, status, count) {
     const more = column.querySelector('.tsp-more') || document.createElement('a');
     more.className = 'tsp-more';
-    more.href = `?view=list&status=${archivedFilter(status)}`;
-    more.textContent = `View all ${count}`;
+    more.href = archiveHref(archivedFilter(status), this.board.dataset.priorityFilter);
+    more.textContent = t('View all ') + count;
     if (!more.isConnected) column.append(more);
   }
 

@@ -1,18 +1,23 @@
 """Review panel, with tickets awaiting review first."""
 import json
+import uuid
+from urllib.parse import urlencode
 
 from django.contrib.auth.views import redirect_to_login
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
 from django.db.models import Case, Count, DateTimeField, F, OuterRef, Q, Subquery, Value, When
-from django.http import Http404
+from django.http import Http404, HttpResponseRedirect
 from django.shortcuts import get_object_or_404, render
+from django.urls import reverse
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.utils.translation import gettext as _, gettext_lazy as _lazy
-from django.views.decorators.http import require_GET
+from django.views.decorators.http import require_GET, require_http_methods
 
-from . import assets, conf, keys, permissions, queries, states, timeline, users
-from .api import require_enabled, ticket_or_404
+from . import (assets, conf, intake, keys, permissions, queries, report, states, submission, timeline,
+               users)
+from .api import own_transaction, require_enabled, ticket_or_404
+from .debuglog import VALID_ID
 from .models import DebugRecord, TicketEvent, TicketImage, TicketSeen
 from .workflow import tickets
 
@@ -63,6 +68,12 @@ def _search(rows, query):
     return rows.filter(condition)
 
 
+def _priority(request):
+    """The priority filter as a known level, or None for all."""
+    value = request.GET.get("priority", "")
+    return int(value) if value in {str(p) for p in states.Priority.values} else None
+
+
 def _tabs(current):
     counts = dict(tickets().order_by().values_list("status").annotate(n=Count("id")))
     return [{"slug": slug, "label": label, "active": slug == current,
@@ -85,14 +96,17 @@ def _list(request):
     current = selected_filter if selected_filter in FILTERS else DEFAULT_FILTER
     query = (request.GET.get("q") or "").strip()[:200]
     device = request.GET.get("device", "")
+    priority = _priority(request)
 
     rows = tickets().filter(status__in=FILTERS[current][1])
     if device in states.Device.values:
         rows = rows.filter(device=device)
+    if priority is not None:
+        rows = rows.filter(priority=priority)
     if query:
         rows = _search(rows, query)
     rows = (rows.annotate(image_count=Count("images"), order=queries.review_order())
-            .select_related("parent").order_by("order", "-updated_at", "-id"))
+            .select_related("parent").order_by("order", "-priority", "-updated_at", "-id"))
     page = Paginator(rows, conf.current().panel_page_size).get_page(
         request.GET.get("page"))
     fresh = queries.news(page.object_list, request.user.get_username())
@@ -103,6 +117,7 @@ def _list(request):
     context.update({
         "page": page, "tabs": _tabs(current), "current": current, "query": query,
         "device": device, "devices": states.Device.choices,
+        "priority": priority, "priorities": states.Priority.choices,
     })
     return render(request, "ticketshot/panel/list.html", context)
 
@@ -116,6 +131,9 @@ def _board_rows(request):
         rows = _search(rows, query)
     if device in states.Device.values:
         rows = rows.filter(device=device)
+    priority = _priority(request)
+    if priority is not None:
+        rows = rows.filter(priority=priority)
     if request.GET.get("recordings") == "1":
         rows = rows.filter(kind=states.Kind.RECORDING)
     if request.GET.get("unsolicited") == "1":
@@ -160,7 +178,7 @@ def _board(request):
     for status, title in states.BOARD_COLUMNS:
         column_rows = (rows.filter(status=status).select_related("parent")
                        .annotate(first_image_id=Subquery(image_id))
-                       .order_by("-updated_at", "-pk"))
+                       .order_by("-priority", "-updated_at", "-pk"))
         if status in states.CLOSED:
             column_rows = column_rows[:10]
         cards = list(column_rows)
@@ -173,6 +191,7 @@ def _board(request):
     context = _base_context(request)
     context.update({"columns": columns, "target_map": target_map, "query": query, "device": device,
                     "devices": states.Device.choices,
+                    "priority": _priority(request), "priorities": states.Priority.choices,
                     "only_news": request.GET.get("unread") == "1",
                     "only_flows": request.GET.get("recordings") == "1",
                     "only_skill": request.GET.get("unsolicited") == "1"})
@@ -232,6 +251,23 @@ def _review_links(request, ticket):
     }
 
 
+def _priority_label(value):
+    try:
+        return states.Priority(value).label
+    except ValueError:
+        return "—"
+
+
+def _history(ticket):
+    """History rows, with readable priority changes."""
+    events = list(ticket.history.using(conf.database()).all())
+    for event in events:
+        if event.kind == states.EventKind.PRIORITY:
+            event.priority_change = (f"{_priority_label(event.data.get('from'))} → "
+                                     f"{_priority_label(event.data.get('to'))}")
+    return events
+
+
 def _pretty(value):
     return json.dumps(value, ensure_ascii=False, indent=2, default=str)
 
@@ -252,13 +288,16 @@ def panel_detail(request, key):
     context.update({
         "ticket": ticket,
         "images": list(ticket.images.using(alias).all()),
-        "history": list(ticket.history.using(alias).all()),
+        "history": _history(ticket),
         "children": list(ticket.children.using(alias).order_by("created_at")),
         "debug_records": debug_records,
         "moves": [(s, s.label) for s in states.team_targets(ticket.status)],
         "links": _review_links(request, ticket),
         "tags_text": "\n".join(f"{name}: {where}" for name, where in (ticket.url_tags or {}).items()),
         "timeline": timeline.rows(ticket.events),
+        "missing_devices": report.missing_devices(ticket),
+        "priorities": states.Priority.choices,
+        "can_prioritize": ticket.is_open and permissions.can_do(user, states.Action.PRIORITY),
         "server_json": _pretty(ticket.server_context),
         "client_json": _pretty(ticket.client_context),
         "logs_json": _pretty(ticket.logs) if ticket.logs else "",
@@ -286,3 +325,51 @@ def panel_debug(request, key, pk):
         "exception": (record.data or {}).get("exception", ""),
     })
     return render(request, "ticketshot/panel/debug.html", context)
+
+
+# ------------------------------------------------------------- new ticket
+
+def _new_form(request, data, errors=(), status=200):
+    # Kept after any error, so the same form sent again is never a second ticket.
+    client_id = str(data.get("client_id", ""))
+    if not VALID_ID.fullmatch(client_id):
+        client_id = str(uuid.uuid4())
+    config = conf.current()
+    context = _base_context(request)
+    context.update({
+        "data": data,
+        "errors": list(errors),
+        "client_id": client_id,
+        "devices": states.Device.choices,
+        "priorities": states.Priority.choices,
+        "device": data.get("device") or states.Device.DESKTOP,
+        "priority": str(data.get("priority") or states.Priority.NORMAL),
+        "max_images": config.max_images,
+        "max_image_mb": max(1, config.max_image_bytes // 2**20),
+        "max_note": config.max_note_length,
+    })
+    return render(request, "ticketshot/panel/new.html", context, status=status)
+
+
+@own_transaction
+@require_http_methods(["GET", "POST"])
+def panel_new(request):
+    """Open a ticket without the bar: a note, a page, and optional images."""
+    denied = _guard(request)
+    if denied:
+        return denied
+    if not permissions.can_add(request.user):
+        raise PermissionDenied(_("Your account cannot create tickets."))
+    if request.method != "POST":
+        return _new_form(request, {})
+    try:
+        new = submission.from_panel(request, request.POST, request.FILES)
+        ticket, created = intake.create(new, users.Actor.from_user(request.user))
+    except intake.DuplicateSubmission as exc:
+        return _new_form(request, request.POST, exc.messages, status=409)
+    except ValidationError as exc:
+        return _new_form(request, request.POST, exc.messages, status=400)
+    message = (_("%(key)s created.") if created else _("%(key)s was already created.")) % {"key": ticket.key}
+    url = reverse("ticketshot:panel_detail", args=[ticket.key]) + "?" + urlencode({"ok": message})
+    # 303: reloading the ticket page does not send the form again.
+    return HttpResponseRedirect(url, status=303)

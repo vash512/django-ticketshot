@@ -10,8 +10,10 @@
 <div class="tsp-head">
   <h1><span class="tsp-key">{{ ticket.key }}</span> <span class="tsp-pill s-{{ ticket.status }}">{{ ticket.get_status_display }}</span></h1>
   <p class="tsp-chips">
+    {% include "ticketshot/panel/priority_chip.html" with t=ticket %}
     <span class="tsp-tag">{{ ticket.get_kind_display }}</span>
     <span class="tsp-tag">{{ ticket.get_device_display }}</span>
+    {% for notice in missing_devices %}<span class="tsp-tag is-warn">{{ notice }}</span>{% endfor %}
     <span class="tsp-tag">{{ ticket.get_source_display }}</span>
   </p>
 </div>
@@ -40,6 +42,7 @@
             {% if image.device %}<span>{{ image.get_device_display }}</span>{% endif %}
             <span>{{ image.get_method_display }}</span>
             {% if image.caption %}<span>{{ image.caption }}</span>{% endif %}
+            {% if image.annotation_texts %}<span>{% translate "Written on it:" %} {{ image.annotation_texts|join:" · " }}</span>{% endif %}
             {% if image.page_url %}<span class="tsp-break">{{ image.page_url }}</span>{% endif %}
           </figcaption>
         </figure>
@@ -105,6 +108,7 @@
           {% if e.data.child %}<p class="tsp-muted">{% translate "Chained" %} <a href="{% url 'ticketshot:panel_detail' e.data.child %}">{{ e.data.child }}</a></p>{% endif %}
           {% if e.data.chained %}<p class="tsp-muted">{% translate "With a new capture from" %} <a href="{% url 'ticketshot:panel_detail' e.data.chained %}">{{ e.data.chained }}</a></p>{% endif %}
           {% if e.data.template %}<p class="tsp-muted tsp-break">URL replicable: {{ e.data.template }}</p>{% endif %}
+          {% if e.kind == "priority" %}<p class="tsp-muted">{{ e.priority_change }}</p>{% endif %}
         </li>
         {% endfor %}
       </ol>
@@ -122,7 +126,7 @@
     {% if in_review and can.approve %}
     <section class="tsp-card tsp-decide" aria-labelledby="h-decide">
       <h2 id="h-decide">{% translate "Your review" %}</h2>
-      {% if links %}<p><a class="tsp-btn tsp-block" href="{{ links.compare }}">{% translate "Compare in the live view" %}</a></p>{% endif %}
+      {% if links and images %}<p><a class="tsp-btn tsp-block" href="{{ links.compare }}">{% translate "Compare in the live view" %}</a></p>{% endif %}
       <form method="post" action="{% url 'ticketshot:ticket_action' ticket.key %}">
         {% csrf_token %}<input type="hidden" name="action" value="approve">
         <label class="tsp-field"><span>{% translate "Comment (optional)" %}</span><textarea name="text" rows="2"></textarea></label>
@@ -140,7 +144,7 @@
     <section class="tsp-card" aria-labelledby="h-view">
       <h2 id="h-view">{% translate "The view" %}</h2>
       <dl class="tsp-dl">
-        <dt>{% translate "Trigger URL" %}</dt><dd class="tsp-break">{% if links %}<a href="{{ links.open }}">{{ ticket.trigger_path }}</a>{% else %}La ruta guardada de este ticket no es segura{% endif %}</dd>
+        <dt>{% translate "Trigger URL" %}</dt><dd class="tsp-break">{% if links %}<a href="{{ links.open }}">{{ ticket.trigger_path }}</a>{% elif not ticket.trigger_path %}{% translate "No page supplied" %}{% else %}{% translate "This ticket's saved path is unsafe" %}{% endif %}</dd>
         {% if ticket.view_name %}<dt>{% translate "View" %}</dt><dd class="tsp-break">{{ ticket.view_name }}</dd>{% endif %}
         <dt>{% translate "Reproducible URL" %}</dt><dd class="tsp-break">{{ ticket.url_template|default:"—" }}</dd>
         {% if ticket.url_tags %}<dt>Tags</dt><dd><ul class="tsp-tags">{% for name, description in ticket.url_tags.items %}<li><code>{{ name }}</code>: {{ description }}</li>{% endfor %}</ul></dd>{% endif %}
@@ -153,6 +157,17 @@
         {% if children %}<dt>{% translate "Chained tickets" %}</dt><dd>{% for c in children %}<a href="{% url 'ticketshot:panel_detail' c.key %}">{{ c.key }}</a> ({{ c.get_status_display }}){% if not forloop.last %}, {% endif %}{% endfor %}</dd>{% endif %}
       </dl>
     </section>
+
+    {% if can_prioritize %}
+    <section class="tsp-card" aria-labelledby="h-priority">
+      <h2 id="h-priority">{% translate "Priority" %}</h2>
+      <form method="post" action="{% url 'ticketshot:ticket_action' ticket.key %}">
+        {% csrf_token %}<input type="hidden" name="action" value="priority">
+        <label class="tsp-field"><span>{% translate "How soon it matters" %}</span><select name="priority">{% for value, label in priorities %}<option value="{{ value }}"{% if value == ticket.priority %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+        <button class="tsp-btn tsp-block" type="submit">{% translate "Save priority" %}</button>
+      </form>
+    </section>
+    {% endif %}
 
     {% if can.work %}
     <section class="tsp-card" aria-labelledby="h-work">

@@ -2,6 +2,7 @@
 
 import re
 
+from django.apps import apps
 from django.utils.translation import override
 
 from .helpers import REVIEWER, TicketShotTestCase, config_of, make_user, ts
@@ -56,6 +57,13 @@ class LanguageTests(TicketShotTestCase):
             self.assertEqual(config_of(self.client.get("/page/"))["language"], "en")
             error = self.client.get("/__ticketshot/tickets/open/", {"path": "bad"}).json()
             self.assertEqual(error["error"], "The path must start with '/'.")
+
+    def test_the_app_name_follows_the_language(self):
+        config = apps.get_app_config("ticketshot")
+        with override("es"):
+            self.assertEqual(str(config.verbose_name), "Tickets de revisión")
+        with override("en"):
+            self.assertEqual(str(config.verbose_name), "Review tickets")
 
     def test_english_uses_english(self):
         with override("en"), ts():

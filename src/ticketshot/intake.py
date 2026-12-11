@@ -29,6 +29,8 @@ class NewTicket:
     images: tuple
     parent: Optional[Ticket] = None
     reject_parent: bool = False
+    # The fingerprint without capture texts, for a ticket stored before them.
+    older_hash: str = ""
 
 
 class DuplicateSubmission(ValidationError):
@@ -44,10 +46,18 @@ def _existing(new):
     if ticket is None:
         return None
     same_author = ticket.author_username == new.fields.get("author_username", "")
-    if not same_author or ticket.submission_hash != new.fields.get("submission_hash", ""):
+    if not same_author or not _same_content(ticket, new):
         raise DuplicateSubmission(
             _("This draft was already submitted as %(key)s with different content.") % {"key": ticket.key})
     return ticket
+
+
+def _same_content(ticket, new):
+    if ticket.submission_hash == new.fields.get("submission_hash", ""):
+        return True
+    # Only a ticket stored without texts (by 0.3.0) can match without them.
+    return bool(new.older_hash) and ticket.submission_hash == new.older_hash \
+        and not ticket.images.filter(annotation_texts__isnull=False).exists()
 
 
 def create(new, actor):
@@ -75,7 +85,7 @@ def _store(new, actor):
             ticket.number = workflow.next_number(ticket.project)
             ticket.save(using=alias)
             for position, image in enumerate(new.images):
-                saved.append(_save_image(ticket, position, image))
+                _save_image(ticket, position, image, saved)
             workflow.add_event(ticket, states.EventKind.CREATED, actor, to_status=ticket.status,
                                data={"source": ticket.source,
                                      "parent": new.parent.key if new.parent else ""})
@@ -89,14 +99,15 @@ def _store(new, actor):
         raise
     return ticket
 
-def _save_image(ticket, position, image):
+def _save_image(ticket, position, image, saved):
     item = TicketImage(ticket=ticket, position=position, size_bytes=image.clean.size,
                         storage_mode=ticket.storage_mode, width=image.clean.width,
                         height=image.clean.height, **image.fields)
     item.image.save(f"image.{image.clean.ext}", image.clean.content(), save=False)
+    # Listed as soon as it exists, so a row that fails to save leaves no file.
+    saved.append(item.image.name)
     item.width, item.height = image.clean.width, image.clean.height
     item.save(using=conf.database())
-    return item.image.name
 
 
 def _link_parent(parent, child, actor, reject):

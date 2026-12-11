@@ -7,7 +7,7 @@ from django.shortcuts import resolve_url
 from django.urls import reverse
 from django.utils.translation import gettext as _, gettext_lazy as _lazy
 
-from ... import conf, pendingsync
+from ... import conf, pendingsync, submission
 from ..base import TicketShotCommand
 from ..destination import describe, line
 
@@ -32,6 +32,8 @@ def snapshot():
         "capture": {"login_configured": bool(config.capture_login),
                     "playwright": find_spec("playwright") is not None},
         "destination": describe(),
+        # The web server must allow request bodies of this size.
+        "max_request_bytes": submission.request_budget(),
     }
 
 
@@ -55,3 +57,7 @@ class Command(TicketShotCommand):
         self.stdout.write(_("Captures: Playwright %(playwright)s, login %(login)s") % {
             "playwright": _("installed") if data["capture"]["playwright"] else _("missing"),
             "login": _("configured") if data["capture"]["login_configured"] else _("(empty)")})
+        budget = data["max_request_bytes"]
+        self.stdout.write(_("Largest request: bar %(bar)s MiB, panel %(panel)s MiB "
+                            "(allow it in the web server)") % {
+            "bar": -(-budget["bar"] // 2**20), "panel": -(-budget["panel"] // 2**20)})

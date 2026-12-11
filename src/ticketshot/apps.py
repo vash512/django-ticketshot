@@ -1,9 +1,11 @@
 from django.apps import AppConfig
+from django.utils.translation import gettext_lazy as _lazy
 
 
 class TicketShotConfig(AppConfig):
     name = "ticketshot"
-    verbose_name = "Review tickets"
+    # Lazy, so the admin shows it in the active language.
+    verbose_name = _lazy("Review tickets")
     default_auto_field = "django.db.models.BigAutoField"
 
     def ready(self):

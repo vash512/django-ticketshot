@@ -1230,8 +1230,14 @@ msgstr "Tu revisión"
 msgid "Your user: "
 msgstr "Tu usuario: "
 
-msgid "Unsupported image format."
-msgstr "Formato de imagen no admitido."
+msgid "Unsupported image format: use PNG, JPEG, or WebP."
+msgstr "Formato de imagen no admitido: usa PNG, JPEG o WebP."
+
+msgid "Panel"
+msgstr "Panel"
+
+msgid "Uploaded image"
+msgstr "Imagen subida"
 
 msgid "The image is %(width)s×%(height)s: too large."
 msgstr "La imagen mide %(width)s×%(height)s: es demasiado grande."
@@ -1943,3 +1949,169 @@ msgstr "Instalarla o actualizarla en vez de mostrarla."
 
 msgid "%(path)s was edited; use --force to replace it."
 msgstr "%(path)s fue editado; usa --force para reemplazarlo."
+
+msgid "View all"
+msgstr "Ver los"
+
+msgid "exception"
+msgstr "excepción"
+
+msgid "priority"
+msgstr "prioridad"
+
+msgid "Priority"
+msgstr "Prioridad"
+
+msgid "Low"
+msgstr "Baja"
+
+msgid "Normal"
+msgstr "Normal"
+
+msgid "High"
+msgstr "Alta"
+
+msgid "Urgent"
+msgstr "Urgente"
+
+msgid "Priority change"
+msgstr "Cambio de prioridad"
+
+msgid "Change the priority"
+msgstr "Cambiar la prioridad"
+
+msgid "%(key)s now has “%(priority)s” priority."
+msgstr "%(key)s ahora tiene prioridad «%(priority)s»."
+
+msgid "%(priority)s priority"
+msgstr "Prioridad %(priority)s"
+
+msgid "Unknown priority."
+msgstr "Prioridad desconocida."
+
+msgid "A closed ticket keeps its priority."
+msgstr "Un ticket cerrado conserva su prioridad."
+
+msgid "Priority must be low, normal, high, or urgent."
+msgstr "La prioridad debe ser low, normal, high o urgent."
+
+msgid "How soon the change matters (defaults to normal)."
+msgstr "Qué tan pronto importa el cambio (normal si no se indica)."
+
+msgid "How soon it matters"
+msgstr "Qué tan pronto importa"
+
+msgid "Save priority"
+msgstr "Guardar prioridad"
+
+msgid "text on the capture"
+msgstr "texto en la captura"
+
+msgid "Written on it:"
+msgstr "Escrito en ella:"
+
+msgid "- Text written on capture %(position)s:"
+msgstr "- Texto escrito en la captura %(position)s:"
+
+msgid "- Site: `%(site)s`"
+msgstr "- Sitio: `%(site)s`"
+
+msgid "- Version: %(version)s"
+msgstr "- Versión: %(version)s"
+
+msgid "- Requested by %(who)s on %(date)s"
+msgstr "- Lo pidió %(who)s el %(date)s"
+
+msgid "No desktop capture"
+msgstr "Sin captura de escritorio"
+
+msgid "No mobile capture"
+msgstr "Sin captura de celular"
+
+msgid "- Recorded steps: %(count)s"
+msgstr "- Pasos grabados: %(count)s"
+
+msgid "%(count)s more in the panel"
+msgstr "%(count)s más en el panel"
+
+msgid "label"
+msgstr "etiqueta"
+
+msgid "target"
+msgstr "elemento"
+
+msgid "message"
+msgstr "mensaje"
+
+msgid "result"
+msgstr "resultado"
+
+msgid "value"
+msgstr "valor"
+
+msgid "Animated images are not accepted."
+msgstr "No se aceptan imágenes animadas."
+
+msgid "The image has too many pixels to open."
+msgstr "La imagen tiene demasiados píxeles para abrirla."
+
+msgid "Once saved, the image would be %(size)s KB; the limit is %(limit)s KB."
+msgstr "Ya guardada, la imagen pesaría %(size)s KB; el límite es %(limit)s KB."
+
+msgid "Largest request: bar %(bar)s MiB, panel %(panel)s MiB (allow it in the web server)"
+msgstr "Envío más grande: barra %(bar)s MiB, panel %(panel)s MiB (permítelo en el servidor web)"
+
+msgid "%(key)s created."
+msgstr "%(key)s levantado."
+
+msgid "%(key)s was already created."
+msgstr "%(key)s ya estaba levantado."
+
+msgid "One image is listed twice."
+msgstr "Una imagen viene dos veces en la lista."
+
+msgid "The submission carries files it does not list."
+msgstr "El envío trae archivos que no están en su lista."
+
+msgid "The page must be on this site: write its path, like /orders/."
+msgstr "La página debe ser de este sitio: escribe su ruta, como /pedidos/."
+
+msgid "“%(name)s”: %(error)s"
+msgstr "«%(name)s»: %(error)s"
+
+msgid "No page supplied"
+msgstr "Sin página"
+
+msgid "Describe what needs to change. Images are optional: the bar's capture is still the best way to keep how a view looks."
+msgstr "Describe qué hay que cambiar. Las imágenes son opcionales: la captura de la barra sigue siendo la mejor forma de guardar cómo se ve una vista."
+
+msgid "Choose the images again: the browser does not keep them after an error."
+msgstr "Vuelve a elegir las imágenes: el navegador no las conserva después de un error."
+
+msgid "What needs to change?"
+msgstr "¿Qué hay que cambiar?"
+
+msgid "Page (optional)"
+msgstr "Página (opcional)"
+
+msgid "Its path on this site, or its full address. With a page, the bar shows the ticket there."
+msgstr "Su ruta en este sitio o su dirección completa. Con página, la barra muestra el ticket ahí."
+
+msgid "Images (optional)"
+msgstr "Imágenes (opcional)"
+
+msgid "Desktop images"
+msgstr "Imágenes de escritorio"
+
+msgid "Mobile images"
+msgstr "Imágenes de celular"
+
+#, python-format
+msgid "PNG, JPEG, or WebP; up to %(max_images)s images of %(max_image_mb)s MB each."
+msgstr "PNG, JPEG o WebP; hasta %(max_images)s imágenes de %(max_image_mb)s MB cada una."
+
+msgid "The server receives each file as it is and keeps only a clean copy: its pixels, without location or other data. Hide anything private in the image before attaching it."
+msgstr "El servidor recibe cada archivo tal cual y solo guarda una copia limpia: sus píxeles, sin ubicación ni otros datos. Tapa lo privado en la imagen antes de adjuntarla."
+
+msgid "The form is incomplete: send it again."
+msgstr "El formulario llegó incompleto: vuelve a enviarlo."

@@ -30,9 +30,10 @@ class Drafts {
     });
   }
 
-  create(kind) {
-    const draft = { id: uid(), kind: kind, createdAt: new Date().toISOString(),
-                    note: '', images: [], logs: [] };
+  /** A new draft, keeping the page it was started on ({pageUrl, pageTitle, pageToken}). */
+  create(kind, page) {
+    const draft = Object.assign({ id: uid(), kind: kind, createdAt: new Date().toISOString(),
+                                  note: '', images: [], logs: [] }, page || {});
     return this.store.put('drafts', draft).then(function () {
       lsSet(LS.draft, draft.id);
       return draft;

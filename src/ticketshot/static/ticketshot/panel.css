@@ -83,6 +83,9 @@
 .tsp-pill.s-discarded { background: var(--tsp-closed-bg); color: var(--tsp-closed-ink); }
 .tsp-tag, .tsp-chip { background: var(--tsp-paper); color: var(--tsp-muted); border: 1px solid var(--tsp-line); font-weight: 500; }
 .tsp-new { background: var(--tsp-accent); color: var(--tsp-accent-ink); }
+/* Warnings and the two priorities that stand out. */
+.tsp-tag.is-warn, .tsp-tag.p-urgent { background: var(--tsp-requested-bg); color: var(--tsp-requested-ink); border-color: transparent; font-weight: 600; }
+.tsp-tag.p-high { background: var(--tsp-review-bg); color: var(--tsp-review-ink); border-color: transparent; font-weight: 600; }
 .tsp-chips { margin: 6px 0 0; display: flex; gap: 6px; flex-wrap: wrap; }
 
 /* Tabs and filters */
@@ -104,6 +107,11 @@
   padding: 7px 10px; width: 100%; min-width: 0; min-height: 44px;
 }
 .tsp-field textarea { resize: vertical; }
+.tsp-field small { color: var(--tsp-muted); font-size: 12px; }
+.tsp-create { max-width: 720px; }
+.tsp-create-row { display: flex; flex-wrap: wrap; gap: 0 16px; }
+.tsp-create-images { border: 1px dashed var(--tsp-line); border-radius: var(--tsp-radius-sm); padding: 10px 12px; margin: 0 0 14px; }
+.tsp-create-images legend { padding: 0 4px; font-size: 13px; color: var(--tsp-ink); }
 
 /* Buttons */
 .tsp-btn {

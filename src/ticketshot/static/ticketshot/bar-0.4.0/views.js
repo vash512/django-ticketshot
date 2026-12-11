@@ -14,7 +14,8 @@ const ICONS = {
   side: '<path d="M5 4h14v16H5zM9 4v16m5-11 3 3-3 3"/>',
   minimize: '<path d="m8 8 4 4 4-4M5 17h14"/>',
   restore: '<path d="m8 15 4-4 4 4M5 6h14"/>',
-  close: '<path d="M5 5 19 19M19 5 5 19"/>'
+  close: '<path d="M5 5 19 19M19 5 5 19"/>',
+  upload: '<path d="M12 16V4m-5 5 5-5 5 5M5 20h14"/>'
 };
 
 function icon(name) {
@@ -63,7 +64,8 @@ function captureHtml(s) {
   const attrs = decision.allowed ? '' : ' disabled title="' + esc(decision.reason) + '"';
   return iconButton('shot', t('Capture visible area'), 'visible', ' data-mode="visible"' + attrs) +
     iconButton('shot', t('Full page'), 'full', ' data-mode="full"' + attrs) +
-    (s.canExact ? iconButton('shot', t('Exact capture'), 'exact', ' data-mode="exact"' + attrs) : '');
+    (s.canExact ? iconButton('shot', t('Exact capture'), 'exact', ' data-mode="exact"' + attrs) : '') +
+    (s.canUpload ? iconButton('upload', t('Upload image'), 'upload', attrs) : '');
 }
 
 function trayHtml(draft) {

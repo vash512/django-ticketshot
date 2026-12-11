@@ -6,14 +6,16 @@ import { t } from './i18n.js';
 import { ask } from './ask.js';
 import { createCompare } from './compare.js';
 import { Composer } from './composer.js';
+import { loadImage } from './draw.js';
 import { Editor } from './editor.js';
 import { maskedTitle } from './mask.js';
+import { UPLOAD_TYPES, headerProblem, imageHeader, sizeProblem, uploadDetails } from './upload.js';
 import { LS, clock, frame, lsGet, lsSet, uid } from './util.js';
 import { captureAllowed, escapeTarget, shellView } from './views.js';
 
 const UI_ATTR = 'data-ticketshot-ui';
 const SIMPLE_ACTIONS = {
-  shot: 'shot', edit: 'edit', compose: 'compose', discard: 'discard',
+  shot: 'shot', edit: 'edit', compose: 'compose', discard: 'discard', upload: 'upload',
   record: 'startRecording', step: 'step', stop: 'stopRecording',
   'cancel-rec': 'cancelRecording'
 };
@@ -176,7 +178,8 @@ export class Bar {
   removeToast(el) { el.remove(); }
 
   fail(error) {
-    this.busy = false;
+    // `busy` is released only by what took it (a capture or an upload):
+    // a refused capture must not free an upload still being checked.
     this.host.style.display = '';
     this.toast(errorMessage(error), 'error');
     if ((!error || error.name !== 'NotAllowedError') && window.console && console.info) console.info('[ticketshot]', error);
@@ -208,6 +211,7 @@ export class Bar {
       panelUrl: this.cfg.can.view ? this.cfg.endpoints.panel : '',
       maxImages: this.cfg.limits.maxImages,
       canExact: this.deps.capture.canExact(),
+      canUpload: !!(this.cfg.can && this.cfg.can.add),
       persistent: this.drafts.persistent()
     };
   }
@@ -306,13 +310,94 @@ export class Bar {
       if (exact) await frame();
       const blob = exact ? await capture.exact() : await capture.dom(mode === 'full');
       const current = await this.drafts.current();
-      const draft = current || await this.drafts.create(kind || 'note');
+      const draft = current || await this.drafts.create(kind || 'note', this.pageInfo());
       return await this.drafts.addImage(draft, blob, captureDetails(role, exact, started,
         this.recorder.state(), this.defaultDevice(), { url: location.href, title: maskedTitle(this.deps.mask), token: this.cfg.pageToken }));
     } finally {
       this.busy = false;
       if (exact) this.host.style.display = '';
     }
+  }
+
+  /** The page a new draft is started on. */
+  pageInfo() {
+    return { pageUrl: location.href, pageTitle: maskedTitle(this.deps.mask), pageToken: this.cfg.pageToken };
+  }
+
+  /** Let the reviewer pick image files to add to the draft. */
+  upload() {
+    if (!(this.cfg.can && this.cfg.can.add)) return;
+    if (!this.uploadInput) {
+      const input = document.createElement('input');
+      Object.assign(input, { type: 'file', accept: UPLOAD_TYPES, multiple: true, hidden: true });
+      input.setAttribute(UI_ATTR, '');
+      const self = this;
+      input.addEventListener('change', function () {
+        const files = Array.from(input.files || []);
+        input.value = '';
+        self.addUploads(files).catch(function (error) { self.fail(error); });
+      });
+      this.root.appendChild(input);
+      this.uploadInput = input;
+    }
+    this.uploadInput.click();
+  }
+
+  /** Why a chosen file cannot be added; '' when it can. */
+  async uploadProblem(file) {
+    const limits = this.cfg.limits;
+    const tooLarge = sizeProblem(file.size, limits);
+    if (tooLarge) return tooLarge;
+    const problem = headerProblem(imageHeader(new Uint8Array(await file.arrayBuffer())), limits);
+    if (problem) return problem;
+    try {
+      URL.revokeObjectURL((await loadImage(file)).url);
+    } catch (error) {
+      return t('it could not be opened');
+    }
+    return '';
+  }
+
+  /** Whether one more upload fits the draft now, and why not. */
+  async uploadAllowed() {
+    if (this.recorder.state()) return { allowed: false, reason: t('Stop the recording first.') };
+    const draft = await this.drafts.current();
+    return Object.assign({ draft: draft }, captureAllowed({ draft: draft, maxImages: this.cfg.limits.maxImages }));
+  }
+
+  /**
+   * Add chosen files one at a time. Busy meanwhile, like a capture, so no
+   * capture or recording starts while a file is checked; and checked again
+   * just before adding, since the picker was open a while.
+   */
+  async addUploads(files) {
+    if (this.busy) {
+      this.toast(t('A capture is already in progress.'), 'error');
+      return;
+    }
+    const refused = [];
+    const added = [];
+    this.busy = true;
+    try {
+      for (const file of files) {
+        let decision = await this.uploadAllowed();
+        const problem = decision.allowed ? await this.uploadProblem(file) : '';
+        if (decision.allowed && !problem) decision = await this.uploadAllowed();
+        if (!decision.allowed || problem) {
+          refused.push(file.name + ': ' + (problem || decision.reason));
+          continue;
+        }
+        const target = decision.draft || await this.drafts.create('note', this.pageInfo());
+        const updated = await this.drafts.addImage(target, file, uploadDetails(Date.now()));
+        added.push(updated.images[updated.images.length - 1].id);
+      }
+    } finally {
+      this.busy = false;
+    }
+    this.render();
+    if (refused.length) this.toast(refused.join(' · '), 'error');
+    if (added.length === 1) return this.edit(added[0]);
+    if (added.length > 1) this.toast(added.length + t(' images added.'));
   }
 
   shot(mode) {
@@ -395,7 +480,8 @@ export class Bar {
   }
 
   startRecording() {
-    if (this.recorder.active()) return;
+    // An upload being checked could otherwise land in the new recording.
+    if (this.recorder.active() || this.busy) return;
     this.beginRecording().catch(this.fail.bind(this));
   }
 

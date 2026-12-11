@@ -93,18 +93,70 @@ function drawRedaction(ctx, op) {
   ctx.strokeRect(border.x, border.y, border.w, border.h);
 }
 
-/** Position of each marked text line. */
+const LINE_HEIGHT = 1.25;
+
+/** Position of each marked text line, as typed (marks without a box). */
 export function textLines(op) {
   return String(op.text).split('\n').map((text, index) =>
-    ({ text, x: op.x, y: op.y + index * op.size * 1.25 }));
+    ({ text, x: op.x, y: op.y + index * op.size * LINE_HEIGHT }));
+}
+
+/** Split a word wider than a line into pieces that fit. */
+function splitWord(word, maxWidth, measure) {
+  const pieces = [];
+  let piece = '';
+  for (const char of word) {
+    if (piece && measure(piece + char) > maxWidth) { pieces.push(piece); piece = ''; }
+    piece += char;
+  }
+  return piece ? pieces.concat(piece) : pieces;
+}
+
+/** Lines of one paragraph no wider than `maxWidth`, breaking at spaces. */
+export function wrapParagraph(paragraph, maxWidth, measure) {
+  const lines = [];
+  let line = '';
+  for (const word of paragraph.split(/ +/).filter(Boolean)) {
+    const pieces = measure(word) > maxWidth ? splitWord(word, maxWidth, measure) : [word];
+    for (const piece of pieces) {
+      const joined = line ? line + ' ' + piece : piece;
+      if (line && measure(joined) > maxWidth) { lines.push(line); line = piece; } else line = joined;
+    }
+  }
+  return lines.concat(line);
+}
+
+/**
+ * Lines of a text mark inside its box: wrapped to `maxW`, and lifted so the
+ * block ends above `maxY`. A mark saved before boxes existed draws as typed.
+ */
+export function textLayout(op, measure) {
+  if (!op.maxW) return textLines(op);
+  const texts = String(op.text).split('\n')
+    .flatMap((paragraph) => wrapParagraph(paragraph, op.maxW, measure));
+  const height = op.size * LINE_HEIGHT;
+  const top = op.maxY ? Math.max(0, Math.min(op.y, op.maxY - texts.length * height)) : op.y;
+  return texts.map((text, index) => ({ text, x: op.x, y: top + index * height }));
+}
+
+/** Texts of the text marks no later redaction can cover, in drawing order. */
+export function visibleTexts(ops) {
+  const list = ops || [];
+  let last = -1;
+  list.forEach(function (op, index) { if (isRedaction(op)) last = index; });
+  return list.filter((op, index) => op.t === 'text' && index > last).map((op) => String(op.text));
+}
+
+export function textFont(size) {
+  return '600 ' + size + 'px system-ui, -apple-system, "Segoe UI", sans-serif';
 }
 
 function drawText(ctx, op) {
-  ctx.font = '600 ' + op.size + 'px system-ui, -apple-system, "Segoe UI", sans-serif';
+  ctx.font = textFont(op.size);
   ctx.textBaseline = 'top';
   ctx.lineWidth = Math.max(2, op.size / 5);
   ctx.strokeStyle = op.color === '#ffffff' ? '#111111' : '#ffffff';
-  textLines(op).forEach(function (line) {
+  textLayout(op, (text) => ctx.measureText(text).width).forEach(function (line) {
     ctx.strokeText(line.text, line.x, line.y);
     ctx.fillStyle = op.color;
     ctx.fillText(line.text, line.x, line.y);
@@ -162,16 +214,77 @@ export function flattenedSize(width, height, maxWidth) {
   return { width: Math.round(width * ratio), height: Math.round(height * ratio), ratio: ratio };
 }
 
+/** Draw an image and its marks on a new canvas at `ratio`. */
+function drawFlat(img, ops, ratio) {
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(img.naturalWidth * ratio));
+  canvas.height = Math.max(1, Math.round(img.naturalHeight * ratio));
+  const ctx = canvas.getContext('2d');
+  ctx.scale(ratio, ratio);
+  ctx.drawImage(img, 0, 0);
+  (ops || []).forEach(function (op) { drawOp(ctx, op); });
+  return canvas;
+}
+
+/** An already flattened canvas, at `ratio`, on white (JPEG has no transparency). */
+function scaledOnWhite(source, ratio) {
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(source.width * ratio));
+  canvas.height = Math.max(1, Math.round(source.height * ratio));
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
+  return canvas;
+}
+
 function flattenLoaded(loaded, ops, maxWidth) {
   const img = loaded.img;
   const size = flattenedSize(img.naturalWidth, img.naturalHeight, maxWidth);
-  const canvas = document.createElement('canvas');
-  canvas.width = size.width;
-  canvas.height = size.height;
-  const ctx = canvas.getContext('2d');
-  ctx.scale(size.ratio, size.ratio);
-  ctx.drawImage(img, 0, 0);
-  (ops || []).forEach(function (op) { drawOp(ctx, op); });
+  const canvas = drawFlat(img, ops, size.ratio);
   URL.revokeObjectURL(loaded.url);
   return toBlob(canvas);
+}
+
+const JPEG_QUALITY = 0.9;
+const SHRINK_TRIES = 3;
+
+function jpegBlob(canvas) {
+  return new Promise(function (resolve, reject) {
+    canvas.toBlob(function (blob) {
+      return blob ? resolve(blob) : reject(new Error(t('Could not generate the image.')));
+    }, 'image/jpeg', JPEG_QUALITY);
+  });
+}
+
+/** A smaller scale for an image of `size` bytes to fit in `limit` bytes. */
+export function shrunkRatio(ratio, size, limit) {
+  return ratio * Math.sqrt(limit / size) * 0.9;
+}
+
+/**
+ * Flatten within `maxBytes`. As usual first; then as JPEG on white, where
+ * transparency would turn black; then smaller, a few times. The marks are
+ * drawn once, at full size, and only that result is made smaller: a thin
+ * redaction redrawn on a smaller image could let what it hides show
+ * through. Drawing on a canvas also leaves out everything but the pixels
+ * (location included).
+ */
+export async function flattenWithin(blob, ops, maxBytes) {
+  const loaded = await loadImage(blob);
+  try {
+    const full = drawFlat(loaded.img, ops, 1);
+    let out = await toBlob(full);
+    if (!maxBytes || !(out.size > maxBytes)) return out;
+    let ratio = 1;
+    out = await jpegBlob(scaledOnWhite(full, ratio));
+    for (let i = 0; i < SHRINK_TRIES && out.size > maxBytes; i += 1) {
+      ratio = shrunkRatio(ratio, out.size, maxBytes);
+      out = await jpegBlob(scaledOnWhite(full, ratio));
+    }
+    if (out.size > maxBytes) throw new Error(t('it is still too large after making it smaller'));
+    return out;
+  } finally {
+    URL.revokeObjectURL(loaded.url);
+  }
 }

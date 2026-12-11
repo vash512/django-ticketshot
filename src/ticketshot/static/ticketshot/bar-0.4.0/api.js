@@ -2,7 +2,7 @@
  * Calls from the bar to list open tickets for this URL, act on tickets,
  * submit new tickets, and link recording requests to debug records.
  */
-import { flatten, redactionCount } from './draw.js';
+import { flattenWithin, redactionCount, visibleTexts } from './draw.js';
 import { t } from './i18n.js';
 import { maskedTitle } from './mask.js';
 import { LS, jsonOrError, lsDel, lsGet, lsSet, recordedUrl } from './util.js';
@@ -37,7 +37,9 @@ export function imageMeta(img, field) {
     field: field, role: img.role, method: img.method, pageUrl: img.pageUrl,
     pageTitle: img.pageTitle, pageToken: img.pageToken, capturedAt: img.capturedAt,
     offsetMs: img.offsetMs, caption: img.caption || '', device: img.device || '',
-    edited: (img.ops || []).length > 0, redactions: redactionCount(img.ops)
+    edited: (img.ops || []).length > 0, redactions: redactionCount(img.ops),
+    // Only text the flattened image still shows.
+    texts: visibleTexts(img.ops)
   };
 }
 
@@ -85,27 +87,34 @@ class Tickets {
 }
 
 /** Name and type of the image sent to the server. */
+const EXTENSIONS = { 'image/webp': 'webp', 'image/jpeg': 'jpg' };
+
 export function imageAttachment(index, type) {
   const field = 'image_' + index;
-  return { field, filename: field + '.' + (type === 'image/webp' ? 'webp' : 'png') };
+  return { field, filename: field + '.' + (EXTENSIONS[type] || 'png') };
 }
 
-/** Flatten a capture with its marks and add it to the form. */
-export async function appendImage(form, drafts, img, i) {
+/** Flatten a capture with its marks, within the size limit, and add it to the form. */
+export async function appendImage(form, drafts, img, i, maxBytes) {
   const blob = await drafts.blob(img);
   if (!blob) throw new Error(t('Image ') + (i + 1) + t(' is missing in this browser.'));
-  const flat = await flatten(blob, img.ops);
+  let flat;
+  try {
+    flat = await flattenWithin(blob, img.ops, maxBytes);
+  } catch (error) {
+    throw new Error(t('Could not prepare image ') + (i + 1) + ': ' + error.message);
+  }
   const attachment = imageAttachment(i, flat.type);
   form.append(attachment.field, flat, attachment.filename);
   return imageMeta(img, attachment.field);
 }
 
 /** Process images one at a time to limit memory use. */
-function appendImages(form, drafts, images) {
+function appendImages(form, drafts, images, maxBytes) {
   const metas = [];
   return images.reduce(function (chain, img, i) {
     return chain.then(function () {
-      return appendImage(form, drafts, img, i).then(function (meta) { metas.push(meta); });
+      return appendImage(form, drafts, img, i, maxBytes).then(function (meta) { metas.push(meta); });
     });
   }, Promise.resolve()).then(function () { return metas; });
 }
@@ -116,11 +125,13 @@ export function payloadOf(cfg, client, draft, note, options, images) {
   const first = draft.images[0] || {};
   return {
     clientId: draft.id, kind: draft.kind, note: note,
-    pageUrl: first.pageUrl || location.href,
-    pageTitle: first.pageTitle || client.title,
-    pageToken: first.pageToken || cfg.pageToken,
+    // An upload shows no page: the draft keeps the one it was started on.
+    pageUrl: first.pageUrl || draft.pageUrl || location.href,
+    pageTitle: first.pageTitle || draft.pageTitle || client.title,
+    pageToken: first.pageToken || draft.pageToken || cfg.pageToken,
     durationMs: draft.durationMs,
     device: options.device,
+    priority: options.priority || 2,
     parent: options.parent || '',
     rejectParent: !!options.rejectParent,
     recordingId: draft.recordingId || '',
@@ -140,7 +151,7 @@ function appendList(form, name, chosen, list) {
  */
 function submitDraft(cfg, drafts, mask, draft, note, options) {
   const form = new FormData();
-  return appendImages(form, drafts, draft.images).then(function (images) {
+  return appendImages(form, drafts, draft.images, cfg.limits && cfg.limits.maxImageBytes).then(function (images) {
     const client = clientInfo(drafts.persistent(), maskedTitle(mask));
     form.append('payload', JSON.stringify(payloadOf(cfg, client, draft, note, options, images)));
     appendList(form, 'logs', options.logs, draft.logs);

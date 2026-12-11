@@ -23,9 +23,19 @@ class Device(models.TextChoices):
     BOTH = "both", _lazy("Desktop and mobile")
 
 
+class Priority(models.IntegerChoices):
+    """Higher numbers come first when ordering."""
+
+    LOW = 1, _lazy("Low")
+    NORMAL = 2, _lazy("Normal")
+    HIGH = 3, _lazy("High")
+    URGENT = 4, _lazy("Urgent")
+
+
 class Source(models.TextChoices):
     BAR = "bar", _lazy("Bar")
     SKILL = "skill", _lazy("Skill (unsolicited change)")
+    PANEL = "panel", _lazy("Panel")
 
 
 class ImageRole(models.TextChoices):
@@ -39,6 +49,7 @@ class ImageMethod(models.TextChoices):
     DOM = "dom", _lazy("Reconstructed from the page")
     DISPLAY = "display", _lazy("Exact browser capture")
     AUTOMATED = "automated", _lazy("Automated browser (skill)")
+    UPLOAD = "upload", _lazy("Uploaded image")
 
 
 class EventKind(models.TextChoices):
@@ -50,6 +61,7 @@ class EventKind(models.TextChoices):
     CHAINED = "chained", _lazy("Chained ticket")
     COMMIT = "commit", _lazy("Linked commit")
     TEMPLATE = "template", _lazy("Reproducible URL")
+    PRIORITY = "priority", _lazy("Priority change")
 
 
 class Action(models.TextChoices):
@@ -60,6 +72,7 @@ class Action(models.TextChoices):
     APPROVE = "approve", _lazy("Approve")
     REJECT = "reject", _lazy("Still not working")
     TEMPLATE = "template", _lazy("Edit the reproducible URL")
+    PRIORITY = "priority", _lazy("Change the priority")
 
 
 # Images belong to one device; tickets may cover both.
@@ -86,13 +99,15 @@ TEAM_MOVES = {
     Status.IN_REVIEW: (Status.IN_PROGRESS, Status.DISCARDED),
 }
 
-# Permission flag required for each action.
+# Permission flags for each action; any one of them is enough.
 PERMISSION = {
-    Action.COMMENT: "comment",
-    Action.MOVE: "work",
-    Action.TEMPLATE: "work",
-    Action.APPROVE: "approve",
-    Action.REJECT: "approve",
+    Action.COMMENT: ("comment",),
+    Action.MOVE: ("work",),
+    Action.TEMPLATE: ("work",),
+    Action.APPROVE: ("approve",),
+    Action.REJECT: ("approve",),
+    # The team triages; the reviewer says what matters most to them.
+    Action.PRIORITY: ("work", "approve"),
 }
 
 # History event produced by each status transition.
@@ -113,6 +128,18 @@ def is_open(status):
 
 def is_closed(status):
     return status in CLOSED
+
+
+def missing_devices(device, image_devices):
+    """Devices a ticket names that none of its captures show.
+
+    A capture without a device could be any of them, so it hides the gap.
+    """
+    image_devices = list(image_devices)
+    if not image_devices or not all(image_devices):
+        return ()
+    wanted = IMAGE_DEVICES if device == Device.BOTH else (device,)
+    return tuple(d for d in wanted if d not in image_devices)
 
 
 def team_targets(status):

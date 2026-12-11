@@ -90,6 +90,8 @@ def client_config(request, page_token):
         "assets": {"css": assets.url(assets.BAR_CSS), "capture": assets.url(assets.CAPTURE_LIB)},
         "limits": {
             "maxImages": config.max_images,
+            "maxImageBytes": config.max_image_bytes,
+            "maxImagePixels": config.max_image_pixels,
             "recordingSteps": config.recording_max_steps,
             "recordingMinutes": config.recording_max_minutes,
             "recordingEvents": config.recording_max_events,

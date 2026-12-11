@@ -258,6 +258,66 @@ browser; `editor`, `composer`, `compare`, `ask`, and `bar` are the interface.
   (`Emulation.setScriptExecutionDisabled`), masks it with the bar's `mask.js`
   (open shadow roots included), and saves the image only if a second pass finds
   nothing readable.
+- **Priority is not a status (owner's decision, 2026-12-11).** The owner asked
+  for no new statuses; urgency is a separate field (Low, Normal, High,
+  Urgent) that orders and filters, with its own history event and its own
+  writer (`workflow.set_priority`, row locked, a closed ticket keeps it). The
+  team or a reviewer may change it (`PERMISSION` accepts either flag).
+  Normal stays out of the draft fingerprint, so a draft sent before the field
+  existed still matches on retry.
+- **Shared database across versions (0.4.0).** Migration 0003 adds
+  `priority` and `annotation_texts`. Django drops the default it uses to fill
+  existing rows, so a server still on 0.3.0 writing to the same database would
+  fail on insert; on PostgreSQL and MySQL the migration keeps a database
+  default of Normal, and `annotation_texts` is nullable. Migrate before
+  upgrading every server, or upgrade them together. PostgreSQL runs the
+  migration in one transaction; MySQL commits each statement, so between
+  adding the column and restoring its default an older server's insert would
+  fail: stop other writers during `0003` there (documented rather than built
+  around: the projects using the package run PostgreSQL). Servers of
+  different versions behind one address are not supported: an older server
+  answers a newer bar's ticket without the fields it does not know.
+- **Exports carry only where and what.** Recorded steps leave the panel with
+  their label, target, URL, status, result, and server view: no console,
+  network, messages, or values, and at most 40 (the JSON says how many more).
+  Text written on a capture is sent only when no redaction after it could
+  cover it, and the composer says it is sent. Text that runs past the
+  capture's edge is still sent whole: it is the request the person typed, and
+  cut text on the image was the reason to send it. It is part of the draft
+  fingerprint (text cut off the image changes no pixel); a ticket stored by
+  0.3.0, which has no texts, also matches the fingerprint without them, so a
+  draft retried across the upgrade is still the same submission. Exported
+  steps keep only plain values and URLs with parameter names; the server's
+  view per step stays in the panel, because rows stored before 0.4.0 may
+  carry one the browser wrote (intake now drops any the signature did not
+  give). The site is exported, and stored by commands, as its origin.
+
+- **Uploaded images and tickets from the panel (0.4.0, owner's request,
+  2026-12-11; design agreed with a Codex audit).**
+  - **The bar never sends an uploaded file as it is.** It reads the real
+    format and size from the file's first bytes (the type and name only
+    guide the picker), refuses animations, and redraws the image on a
+    canvas, which drops every metadata. If the result is over the limit, it
+    tries JPEG on white, then smaller, three times.
+  - **The panel's form has no script,** so its files reach the server whole.
+    The server keeps only the pixels, turned the way the camera said.
+  - **The limit applies to what is stored as well:** a small JPEG can become
+    a large PNG.
+  - **An uploaded image's device is unknown until someone says it.** A shape
+    is no proof: a full-page desktop capture is tall, too.
+  - **Only the panel may create a ticket without images.** The bar starts
+    its drafts from a capture or upload, and a command's ticket exists to
+    keep the "before".
+  - **The panel's page must be of this site:** a path with one leading `/`,
+    or a URL with the request's scheme, host, and port. The panel opens it
+    and the bar lists the ticket there.
+  - **Retries.** A retried form is the same ticket (303 both times). The
+    images' capture time is left empty so it does not change the
+    fingerprint.
+  - **The request body is the web server's to cap.** Django's CSRF check
+    reads every POST before any view, so a check in the view would protect
+    nothing. After parsing, the count, unlisted or repeated files, and each
+    size are checked before any file is read.
 
 ## How it got here
 

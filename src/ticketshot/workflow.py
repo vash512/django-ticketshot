@@ -141,6 +141,25 @@ def set_template(ticket, actor, *, template, tags):
     return _refresh(ticket, row)
 
 
+def set_priority(ticket, actor, *, priority):
+    """Change the priority; the same priority adds nothing to the history."""
+    try:
+        priority = states.Priority(int(priority))
+    except (TypeError, ValueError) as exc:
+        raise ValidationError(_("Unknown priority.")) from exc
+    with transaction.atomic(using=conf.database()):
+        row = _locked(ticket)
+        if states.is_closed(row.status):
+            raise ValidationError(_("A closed ticket keeps its priority."))
+        previous = row.priority
+        if previous != priority:
+            row.priority = priority
+            row.save(using=conf.database(), update_fields=["priority", "updated_at"])
+            add_event(row, states.EventKind.PRIORITY, actor,
+                      data={"from": int(previous), "to": int(priority)})
+    return _refresh(ticket, row)
+
+
 def link_commit(ticket, actor, *, commit, branch="", message=""):
     """Link a ticket when its implementation commit reaches the review branch."""
     commit = str(commit or "").strip()[:40]

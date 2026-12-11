@@ -37,7 +37,7 @@ class ReadOnlyInline(PolicyView, admin.TabularInline):
 class TicketImageInline(ReadOnlyInline):
     model = TicketImage
     fields = ("preview", "position", "role", "device", "method", "edited",
-              "redactions", "view_name", "page_url", "dimensions")
+              "redactions", "annotation_texts", "view_name", "page_url", "dimensions")
     readonly_fields = fields
 
     @admin.display(description="image")
@@ -89,14 +89,14 @@ class ProjectAdmin(PolicyView, admin.ModelAdmin):
 
 @admin.register(Ticket)
 class TicketAdmin(ProjectAdmin):
-    list_display = ("key_display", "status", "kind", "device", "short_note",
+    list_display = ("key_display", "status", "priority", "kind", "device", "short_note",
                     "author_label", "trigger_path", "created_at")
-    list_filter = ("status", "kind", "device", "source")
+    list_filter = ("status", "priority", "kind", "device", "source")
     search_fields = ("note", "trigger_path", "view_name", "author_label")
     date_hierarchy = "created_at"
     inlines = [TicketImageInline, TicketEventInline]
     fieldsets = (
-        (None, {"fields": ("project", "status", "note_display", "kind", "device",
+        (None, {"fields": ("project", "status", "priority", "note_display", "kind", "device",
                            "source", "author_label", "created_at", "panel_link")}),
         ("The view", {"fields": ("trigger_url", "page_title", "view_name", "route",
                                  "url_template", "url_tags", "visited_urls", "context_verified")}),

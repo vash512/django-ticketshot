@@ -1,0 +1,28 @@
+{% extends "ticketshot/panel/base.html" %}
+{% load i18n %}
+{% block title %}{% translate "New ticket" %}{% endblock %}
+{% block content %}
+<p class="tsp-back"><a href="{% url 'ticketshot:panel' %}">{% translate "← All tickets" %}</a></p>
+<h1>{% translate "New ticket" %}</h1>
+<p class="tsp-muted">{% translate "Describe what needs to change. Images are optional: the bar's capture is still the best way to keep how a view looks." %}</p>
+
+{% if errors %}<div class="tsp-flash is-error" role="alert">{% for error in errors %}<p>{{ error }}</p>{% endfor %}{% if request.FILES %}<p>{% translate "Choose the images again: the browser does not keep them after an error." %}</p>{% endif %}</div>{% endif %}
+
+<form class="tsp-card tsp-create" method="post" enctype="multipart/form-data" action="{% url 'ticketshot:panel_new' %}">
+  {% csrf_token %}<input type="hidden" name="client_id" value="{{ client_id }}">
+  <label class="tsp-field"><span>{% translate "What needs to change?" %}</span><textarea name="note" rows="6" maxlength="{{ max_note }}" required>{{ data.note|default:'' }}</textarea></label>
+  <label class="tsp-field"><span>{% translate "Page (optional)" %}</span><input type="text" name="page" value="{{ data.page|default:'' }}" placeholder="/orders/" inputmode="url" autocomplete="off"><small>{% translate "Its path on this site, or its full address. With a page, the bar shows the ticket there." %}</small></label>
+  <div class="tsp-create-row">
+    <label class="tsp-field tsp-field-grow"><span>{% translate "Which device is this for?" %}</span><select name="device">{% for value, label in devices %}<option value="{{ value }}"{% if value == device %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+    <label class="tsp-field tsp-field-grow"><span>{% translate "How soon it matters" %}</span><select name="priority">{% for value, label in priorities %}<option value="{{ value }}"{% if value|stringformat:'s' == priority %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+  </div>
+  <fieldset class="tsp-create-images">
+    <legend>{% translate "Images (optional)" %}</legend>
+    <label class="tsp-field"><span>{% translate "Desktop images" %}</span><input type="file" name="images_desktop" accept="image/png,image/jpeg,image/webp" multiple></label>
+    <label class="tsp-field"><span>{% translate "Mobile images" %}</span><input type="file" name="images_mobile" accept="image/png,image/jpeg,image/webp" multiple></label>
+    <p class="tsp-muted">{% blocktranslate %}PNG, JPEG, or WebP; up to {{ max_images }} images of {{ max_image_mb }} MB each.{% endblocktranslate %}</p>
+    <p class="tsp-muted">{% translate "The server receives each file as it is and keeps only a clean copy: its pixels, without location or other data. Hide anything private in the image before attaching it." %}</p>
+  </fieldset>
+  <button class="tsp-btn tsp-primary" type="submit">{% translate "Create ticket" %}</button>
+</form>
+{% endblock %}

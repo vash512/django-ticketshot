@@ -1,0 +1,1 @@
+{% load i18n %}<label class="tsp-field"><span>{% translate "Priority" %}</span><select name="priority"><option value="">{% translate "All" %}</option>{% for value, label in priorities %}<option value="{{ value }}"{% if value == priority %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>

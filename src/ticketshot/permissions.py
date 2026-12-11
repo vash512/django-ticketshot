@@ -141,6 +141,7 @@ def can_debug(user):
 def flags(user):
     """Flags the bar and panel need for this user."""
     return {
+        "add": can_add(user),
         "view": can_view(user),
         "comment": can_comment(user),
         "work": can_work(user),
@@ -151,5 +152,5 @@ def flags(user):
 
 def can_do(user, action):
     """Whether a user may perform a states.Action on a ticket."""
-    flag = states.PERMISSION.get(action)
-    return bool(flag) and flags(user)[flag]
+    allowed = flags(user)
+    return any(allowed[flag] for flag in states.PERMISSION.get(action, ()))

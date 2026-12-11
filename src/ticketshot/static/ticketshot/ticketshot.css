@@ -391,7 +391,12 @@ button:focus-visible, a:focus-visible, select:focus-visible, textarea:focus-visi
   font: 600 16px var(--ts-font);
   resize: none;
   transform: translateY(-4px);
+  /* A scrollbar would narrow the writing area, which must match the mark. */
+  scrollbar-width: none;
 }
+.ts-text-input::-webkit-scrollbar { display: none; }
+.ts-card-device { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ts-muted); }
+.ts-card-device select { font: inherit; }
 .ts-editor-hint {
   margin: 0;
   padding: 8px 14px;

@@ -138,6 +138,8 @@ the user: never pass the new version off as the original.
    - For a URL with ids, add `--template /customers/{customer}/` and
      `--tag customer="a customer with an active account"`.
    - `--parent TS-3` chains it to an earlier ticket.
+   - `--priority high` (or `low`, `urgent`) only when the user says how soon
+     it matters; the default is normal.
    - It starts "In progress"; reviewers decide once it is "In review".
 
 3. Mention the new key in the commit so `sync` moves it. A commit made before

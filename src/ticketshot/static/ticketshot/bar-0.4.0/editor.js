@@ -108,10 +108,30 @@ export function markWidth(tool, size, scale) {
   return Math.max(1, Math.round(SIZES[size] * scale));
 }
 
-export function textMark(value, point, size, scale, color) {
+const TEXT_MARGIN = 8;
+const MIN_TEXT_WIDTH = 120;
+// Padding (4) plus border (1) of `.ts-text-input` in ticketshot.css.
+const TEXT_INSET = 5;
+
+/**
+ * Box of a text mark in image pixels: where it starts (earlier when too close
+ * to the right edge), the room to that edge, and the bottom limit. The
+ * editor's text field uses the same box, so it wraps where the mark will.
+ */
+export function textBox(point, size, scale, image) {
+  const margin = Math.round(TEXT_MARGIN * scale);
+  const least = Math.max(1, Math.min(Math.round(MIN_TEXT_WIDTH * scale), image.width - 2 * margin));
+  const x = Math.max(0, Math.min(point[0], image.width - margin - least));
+  return { x, maxW: Math.max(1, image.width - margin - x),
+           maxY: Math.max(Math.round(size * scale), image.height - margin) };
+}
+
+/** Text mark; with the image size it also keeps its box. */
+export function textMark(value, point, size, scale, color, image) {
   const text = value.trim();
-  return text ? { t: 'text', text, x: point[0], y: point[1],
-                  size: Math.round(size * scale), color } : null;
+  if (!text) return null;
+  const op = { t: 'text', text, x: point[0], y: point[1], size: Math.round(size * scale), color };
+  return image ? Object.assign(op, textBox(point, size, scale, image)) : op;
 }
 
 /** Capture note can be entered before marking; ticket note comes at send. */
@@ -330,7 +350,7 @@ export class Editor {
     const p = this.point(event);
 // Otherwise the canvas retains focus and typed text is lost.
     event.preventDefault();
-    if (this.tool === 'text') { this.startText(p, event); return; }
+    if (this.tool === 'text') { this.startText(p); return; }
     this.canvas.setPointerCapture(event.pointerId);
     const brushColor = this.tool === 'pen' || this.tool === 'redact-brush' ? this.brushColor(p) : null;
     this.current = markFromPointer(this.tool, p, this.color, this.width(), this.scale(), brushColor);
@@ -367,14 +387,23 @@ export class Editor {
 
   textSize() { return Math.max(14, SIZES[this.size] * 4); }
 
-  startText(p, event) {
+  startText(p) {
     const wrap = this.el.querySelector('.ts-canvas-wrap').getBoundingClientRect();
+    const canvas = this.canvas.getBoundingClientRect();
+    const scale = this.scale();
     const input = this.textInput;
+    // Typed where the mark will be drawn, wrapping where it will wrap.
+    const box = textBox(p, this.textSize(), scale,
+      { width: this.base.naturalWidth, height: this.base.naturalHeight });
+    const width = box.maxW / scale;
     this.textPoint = p;
     input.hidden = false;
     input.value = '';
-    input.style.left = (event.clientX - wrap.left) + 'px';
-    input.style.top = (event.clientY - wrap.top) + 'px';
+    // The writing area, inside padding and border, is exactly the mark's box.
+    input.style.left = (canvas.left - wrap.left + box.x / scale - TEXT_INSET) + 'px';
+    input.style.top = (canvas.top - wrap.top + p[1] / scale) + 'px';
+    input.style.width = (width + 2 * TEXT_INSET) + 'px';
+    input.style.minWidth = '0';
     input.style.color = this.color;
     input.style.fontSize = this.textSize() + 'px';
     input.focus();
@@ -386,7 +415,8 @@ export class Editor {
     const text = this.textInput.value.trim();
     this.textInput.hidden = true;
     if (!text) return;
-    this.push(textMark(text, this.textPoint, this.textSize(), this.scale(), this.color));
+    this.push(textMark(text, this.textPoint, this.textSize(), this.scale(), this.color,
+      { width: this.base.naturalWidth, height: this.base.naturalHeight }));
   }
 
   cancelText() { this.textInput.hidden = true; }

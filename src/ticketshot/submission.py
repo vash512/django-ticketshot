@@ -1,13 +1,15 @@
-"""Validate bar or skill input into a NewTicket."""
+"""Validate bar, panel, or skill input into a NewTicket."""
 import hashlib
 import json
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.utils.translation import gettext as _
 from django.utils import timezone
+from django.utils.http import url_has_allowed_host_and_scheme
 
 from . import anonymize, conf, imaging, pagecontext, permissions, queries, states, urltemplate, users, workflow
 from .debuglog import VALID_ID
@@ -17,6 +19,13 @@ MAX_LOGS = 500
 MAX_CLIENT_BYTES = 32 * 1024
 MAX_VISITED = 50
 MAX_REDACTIONS = 999
+# Text marks per capture and characters per mark.
+MAX_TEXTS = 20
+# The attached JSON lists a bar submission may carry, besides its images.
+JSON_FIELDS = ("logs", "events")
+# Room for the multipart boundaries, headers, and text fields.
+MULTIPART_MARGIN = 1024 * 1024
+MAX_TEXT_LENGTH = 500
 NAV_EVENTS = ("page", "nav", "submit")
 
 
@@ -54,6 +63,16 @@ def moment(value):
     return timezone.make_naive(parsed) if timezone.is_aware(parsed) else parsed
 
 
+def priority(value):
+    """A known priority level, as a whole number; anything else is Normal."""
+    if isinstance(value, str):
+        digits = value.strip()
+        value = int(digits) if digits.isascii() and digits.isdigit() and len(digits) <= 2 else None
+    if isinstance(value, bool) or not isinstance(value, int):
+        return states.Priority.NORMAL
+    return value if value in states.Priority.values else states.Priority.NORMAL
+
+
 def note(value):
     return workflow.clean_text(value, required=True, missing=_("Describe what you want to change and where."))
 
@@ -75,13 +94,32 @@ HASHED_FIELDS = ("kind", "device", "note", "trigger_url", "visited_urls", "logs"
                  "duration_ms", "recording_id")
 
 
-def submission_hash(fields, images, parent_key, reject_parent):
-    """Fingerprint identical draft content identically across retries."""
+def _hashed_fields(fields):
+    hashed = {name: fields.get(name) for name in HASHED_FIELDS}
+    # Only a chosen priority counts, so a retry of a submission sent before
+    # priorities existed keeps its fingerprint.
+    if fields.get("priority", states.Priority.NORMAL) != states.Priority.NORMAL:
+        hashed["priority"] = int(fields["priority"])
+    return hashed
+
+
+def _hashed_image(image, texts):
+    # Same reason: an image without texts hashes as it did before them.
+    fields = {name: value for name, value in image.fields.items()
+              if name != "annotation_texts" or (texts and value)}
+    return {"sha256": image.clean.sha256, **fields}
+
+
+def submission_hash(fields, images, parent_key, reject_parent, *, texts=True):
+    """Fingerprint identical draft content identically across retries.
+
+    With `texts=False` it is the fingerprint 0.3.0 gave the same draft.
+    """
     canonical = {
-        "fields": {name: fields.get(name) for name in HASHED_FIELDS},
+        "fields": _hashed_fields(fields),
         "parent": parent_key or "",
         "reject": reject_parent,
-        "images": [{"sha256": i.clean.sha256, **i.fields} for i in images],
+        "images": [_hashed_image(i, texts) for i in images],
     }
     raw = json.dumps(canonical, sort_keys=True, ensure_ascii=False, default=str)
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
@@ -134,9 +172,39 @@ def _image_metas(payload, files, kind):
         raise ValidationError(_("A ticket needs at least one capture."))
     if len(metas) > _image_limit(kind):
         raise ValidationError(_("A ticket allows up to %(limit)s images.") % {"limit": _image_limit(kind)})
-    if any(not isinstance(m, dict) or m.get("field") not in files for m in metas):
+    fields = [m.get("field") if isinstance(m, dict) else None for m in metas]
+    if any(not isinstance(field, str) or field not in files for field in fields):
         raise ValidationError(_("One of the listed images is missing."))
+    # Those names carry the JSON lists, which are read as such.
+    if any(field in JSON_FIELDS for field in fields):
+        raise ValidationError(_("The image list is invalid."))
+    if len(set(fields)) != len(fields):
+        raise ValidationError(_("One image is listed twice."))
+    _only_listed_files(files, fields)
     return metas
+
+
+def _only_listed_files(files, fields):
+    """Refuse files the submission does not list, or sends twice, before reading any."""
+    repeated = getattr(files, "getlist", lambda name: [files[name]])
+    if any(name not in fields and name not in JSON_FIELDS for name in files) \
+            or any(len(repeated(name)) > 1 for name in files):
+        raise ValidationError(_("The submission carries files it does not list."))
+
+
+def request_budget():
+    """The largest request body each form sends, for the web server's limit.
+
+    Django reads a POST's whole body before any view (the CSRF check does),
+    so only the web server can refuse a larger one.
+    """
+    config = conf.current()
+    images = max(config.max_images, config.recording_max_steps + 2)
+    return {
+        "bar": images * config.max_image_bytes + len(JSON_FIELDS) * config.max_json_bytes
+        + MULTIPART_MARGIN,
+        "panel": config.max_images * config.max_image_bytes + MULTIPART_MARGIN,
+    }
 
 
 def _client(payload):
@@ -163,6 +231,9 @@ def _verified_events(events):
         if not isinstance(event, dict):
             continue
         event = dict(event)
+        # Only a verified signature may say what the server saw.
+        event.pop("server", None)
+        event.pop("verified", None)
         if "url" in event:
             event["url"] = anonymize.url(event["url"])
         if event.get("type") == "network" and "target" in event:
@@ -184,22 +255,40 @@ def _visited(metas, events):
     return list(ordered)[:MAX_VISITED]
 
 
-def _image_device(value, ticket_device):
+def _image_device(value, ticket_device, method=None):
     if value in states.IMAGE_DEVICES:
         return value
+    # Nobody said which device an uploaded image shows: it stays unknown.
+    if method == states.ImageMethod.UPLOAD:
+        return ""
     return ticket_device if ticket_device in states.IMAGE_DEVICES else ""
+
+
+def annotation_texts(value):
+    """The texts written on a capture: strings, trimmed, cut, and counted."""
+    if value is None:
+        # A bar older than texts sent none: stored as unknown, like 0.3.0
+        # did, so a newer bar retrying the same draft still matches it.
+        return None
+    if not isinstance(value, list):
+        return []
+    # Trimmed before cutting, so leading spaces do not use up the room.
+    found = (text(item.strip(), MAX_TEXT_LENGTH).strip() for item in value if isinstance(item, str))
+    return [item for item in found if item][:MAX_TEXTS]
 
 
 def _bar_image(meta, files, device):
     image_context, _ok = pagecontext.unsign(meta.get("pageToken"))
+    method = choice(meta.get("method"), (states.ImageMethod.DOM, states.ImageMethod.DISPLAY,
+                                         states.ImageMethod.UPLOAD), states.ImageMethod.DOM)
     return NewImage(imaging.normalize_upload(files[meta["field"]]), {
         "role": choice(meta.get("role"), states.ImageRole.values, states.ImageRole.MANUAL),
-        "method": choice(meta.get("method"), (states.ImageMethod.DOM, states.ImageMethod.DISPLAY),
-                         states.ImageMethod.DOM),
-        "device": _image_device(meta.get("device"), device),
+        "method": method,
+        "device": _image_device(meta.get("device"), device, method),
         "edited": bool(meta.get("edited")),
         "redactions": whole(meta.get("redactions"), high=MAX_REDACTIONS) or 0,
         "caption": text(meta.get("caption"), 500),
+        "annotation_texts": annotation_texts(meta.get("texts")),
         "page_url": text(anonymize.url(meta.get("pageUrl")), 4000),
         "page_title": text(meta.get("pageTitle"), 300),
         "view_name": text(image_context.get("view", {}).get("name"), 200),
@@ -296,6 +385,7 @@ def from_bar(request, payload, files):
         "status": states.Status.REQUESTED,
         "device": device,
         "source": states.Source.BAR,
+        "priority": priority(payload.get("priority")),
         "note": note_text,
         "client_id": _client_id(payload),
         "trigger_url": trigger,
@@ -314,7 +404,10 @@ def from_bar(request, payload, files):
     reject = bool(payload.get("rejectParent")) and parent_ticket is not None \
         and permissions.can_approve(request.user)
     fields["submission_hash"] = submission_hash(fields, images, payload.get("parent"), reject)
-    return NewTicket(fields, images, parent=parent_ticket, reject_parent=reject)
+    # A draft 0.3.0 stored, retried now with its texts, is still the same.
+    older = submission_hash(fields, images, payload.get("parent"), reject, texts=False)
+    return NewTicket(fields, images, parent=parent_ticket, reject_parent=reject,
+                     older_hash=older if older != fields["submission_hash"] else "")
 
 
 # skill
@@ -345,9 +438,11 @@ def _skill_images(images, url):
 
 def from_files(*, note_text, url, images, device, actor, implementation="", parent_key="",
                template="", tags=None, status=states.Status.IN_PROGRESS, base_url="",
-               revision=None, app_version=""):
+               revision=None, app_version="", priority_level=states.Priority.NORMAL):
     """Create a NewTicket from an unsolicited change and disk captures."""
     note_text = note(note_text)
+    if priority_level not in states.Priority.values:
+        raise ValidationError(_("Priority must be low, normal, high, or urgent."))
     _check_skill_args(device, status, images)
     parent_ticket = parent(parent_key)
     url = anonymize.url(url)
@@ -359,6 +454,7 @@ def from_files(*, note_text, url, images, device, actor, implementation="", pare
         "status": status,
         "device": device,
         "source": states.Source.SKILL,
+        "priority": priority_level,
         "note": note_text,
         "trigger_url": text(url, 4000),
         "trigger_path": trigger_path,
@@ -368,10 +464,120 @@ def from_files(*, note_text, url, images, device, actor, implementation="", pare
         "visited_urls": [trigger_path],
         "author_username": actor.username,
         "author_label": actor.label,
-        "base_url": text(base_url, 300),
+        # The site, not a page: paths and logins stay out.
+        "base_url": text(anonymize.site(base_url), 300),
         "app_version": text(app_version, 100),
         "revision": revision or {},
         "implementation_note": text(implementation, conf.current().max_note_length),
         "storage_mode": conf.current().storage,
     }
     return NewTicket(fields, _skill_images(images, url), parent=parent_ticket)
+
+
+# ------------------------------------------------------------------ panel
+
+# Each file input of the panel's form, and the device its images show.
+PANEL_IMAGE_FIELDS = {"images_desktop": states.Device.DESKTOP, "images_mobile": states.Device.MOBILE}
+DEFAULT_PORTS = {"http": 80, "https": 443}
+
+
+def _origin(scheme, netloc):
+    """(scheme, host, port) with the scheme's port when none is written."""
+    parts = urlsplit(f"{scheme}://{netloc}")
+    port = parts.port
+    return scheme, (parts.hostname or "").lower(), DEFAULT_PORTS.get(scheme) if port is None else port
+
+
+def page(value, request):
+    """A page of this site as an absolute URL, or "" when none is given.
+
+    Only a path that starts with one "/", or a URL with this request's
+    scheme, host, and port: the panel opens it on its own site.
+    """
+    value = str(value or "").strip()
+    if not value:
+        return ""
+    refused = ValidationError(_("The page must be on this site: write its path, like /orders/."))
+    try:
+        parts = urlsplit(value)
+        if parts.scheme or parts.netloc:
+            if parts.scheme not in DEFAULT_PORTS or parts.username or parts.password \
+                    or _origin(parts.scheme, parts.netloc) != _origin(request.scheme, request.get_host()):
+                raise refused
+        elif not value.startswith("/") or value[1:2] in ("/", "\\"):
+            raise refused
+    except ValueError as exc:  # An invalid port.
+        raise refused from exc
+    local = parts.path or "/"
+    if parts.query:
+        local += "?" + parts.query
+    if not url_has_allowed_host_and_scheme(local, allowed_hosts={request.get_host()}):
+        raise refused
+    return text(anonymize.url(request.build_absolute_uri(local)), 4000)
+
+
+def _panel_uploads(files):
+    """(upload, device) for each attached image, after counting them."""
+    if any(name not in PANEL_IMAGE_FIELDS for name in files):
+        raise ValidationError(_("The submission carries files it does not list."))
+    uploads = [(upload, device) for name, device in PANEL_IMAGE_FIELDS.items()
+               for upload in files.getlist(name)]
+    limit = conf.current().max_images
+    if len(uploads) > limit:
+        raise ValidationError(_("A ticket allows up to %(limit)s images.") % {"limit": limit})
+    return uploads
+
+
+def _panel_image(upload, device):
+    try:
+        clean = imaging.normalize_upload(upload)
+    except ValidationError as exc:
+        raise ValidationError(_("“%(name)s”: %(error)s") % {
+            "name": text(upload.name, 100), "error": " ".join(exc.messages)}) from exc
+    # Unknown where text was drawn, and when it was taken: left empty, so the
+    # same files give the same fingerprint on a retry.
+    return NewImage(clean, {
+        "role": states.ImageRole.MANUAL, "method": states.ImageMethod.UPLOAD, "device": device,
+        "edited": False, "redactions": 0, "caption": "", "annotation_texts": None,
+        "page_url": "", "page_title": "", "view_name": "", "captured_at": None, "offset_ms": None,
+    })
+
+
+def from_panel(request, data, files):
+    """Convert the panel's new-ticket form to NewTicket or raise ValidationError."""
+    note_text = note(data.get("note"))
+    device = data.get("device")
+    if device not in states.Device.values:
+        raise ValidationError(_("Device must be desktop, mobile, or both."))
+    level = data.get("priority")
+    if str(level) not in {str(value) for value in states.Priority.values}:
+        raise ValidationError(_("Priority must be low, normal, high, or urgent."))
+    # The form always carries one: without it, a resend would be a second ticket.
+    client_id = _client_id({"clientId": data.get("client_id")})
+    if client_id is None:
+        raise ValidationError(_("The form is incomplete: send it again."))
+    trigger = page(data.get("page"), request)
+    uploads = _panel_uploads(files)
+    images = tuple(_panel_image(upload, image_device) for upload, image_device in uploads)
+    trigger_path = urltemplate.relative(trigger)[:1000] if trigger else ""
+    # Only a path: its template is the path itself, with no tags.
+    built = urltemplate.suggest("", {}, trigger_path) if trigger_path else urltemplate.UrlTemplate("", {})
+    fields = {
+        "kind": states.Kind.NOTE,
+        "status": states.Status.REQUESTED,
+        "device": device,
+        "source": states.Source.PANEL,
+        "priority": int(level),
+        "note": note_text,
+        "client_id": client_id,
+        "trigger_url": trigger,
+        "trigger_path": trigger_path,
+        "view_name": text(queries.resolve_view(trigger_path), 200) if trigger_path else "",
+        "url_template": built.template,
+        "url_tags": built.tags,
+        "visited_urls": [trigger_path] if trigger_path else [],
+        "storage_mode": conf.current().storage,
+        **_author_fields(request),
+    }
+    fields["submission_hash"] = submission_hash(fields, images, "", False)
+    return NewTicket(fields, images)

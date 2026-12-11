@@ -2,12 +2,12 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { load, reply, withFetch, withGlobals } from './helpers.mjs';
 
-import { actionForMove, archivedFilter, BoardController, canMove, capturePointerIfActive, countChange, decisionBody, dragPhase, dropDestination,
+import { actionForMove, archiveHref, archivedFilter, insertionIndex, BoardController, canMove, capturePointerIfActive, countChange, decisionBody, dragPhase, dropDestination,
   hasModifier, isEditableTarget, menuIsOpen, moveFocusTarget, noteForMove, noteResult,
   pointerCanStart, pointerMatches, queueErrorText, queueShortcut, requestBody,
   restoredControl, restoreNoteOpener, reviewActionsEnabled,
   sameRestoredControl, scrollStep, send, shouldReopenMenu, targetsForCard
-} from '../../src/ticketshot/static/ticketshot/bar-0.3.0/board.js';
+} from '../../src/ticketshot/static/ticketshot/bar-0.4.0/board.js';
 
 function pointerBoard() {
   const captured = [];
@@ -440,4 +440,51 @@ test('API sends status changes and reports server errors', async () => {
   await withFetch(reply({}, 500), async () => {
     await assert.rejects(send('/action', { action: 'approve' }, 'csrf'), /No se pudo guardar el cambio/);
   });
+});
+
+test('a moved card goes where the server would put it', () => {
+  // Priority, last change, id; highest first.
+  const column = ['4,500,1', '3,900,2', '2,800,3', '2,700,9', '1,999,4'];
+  assert.equal(insertionIndex(column, '4,100,8'), 1);
+  assert.equal(insertionIndex(column, '2,750,5'), 3);
+  assert.equal(insertionIndex(column, '2,950,5'), 2);
+  // Same priority and change: the higher id first.
+  assert.equal(insertionIndex(column, '2,700,10'), 3);
+  assert.equal(insertionIndex(column, '1,1,1'), 5);
+  assert.equal(insertionIndex([], '3,1,1'), 0);
+  // A response that arrives late still lands by its change, not its arrival.
+  assert.equal(insertionIndex(['2,900,2'], '2,800,1'), 1);
+  // Ids past what a Number holds exactly still compare exactly.
+  assert.equal(insertionIndex(['2,7,9007199254740992'], '2,7,9007199254740993'), 0);
+  assert.equal(insertionIndex(['2,7,9007199254740993'], '2,7,9007199254740992'), 1);
+  // Imported negative ids keep their order too.
+  assert.equal(insertionIndex(['2,7,-2'], '2,7,-1'), 0);
+  assert.equal(insertionIndex(['2,7,-1'], '2,7,-2'), 1);
+});
+
+test('the View all link keeps the priority filter the server applied', () => {
+  assert.equal(archiveHref('approved', '4'), '?view=list&status=approved&priority=4');
+  assert.equal(archiveHref('discarded', ''), '?view=list&status=discarded');
+  assert.equal(archiveHref('discarded', undefined), '?view=list&status=discarded');
+});
+
+test('a move reloads when another tab changed the priority, and orders otherwise', () => {
+  const controller = Object.create(BoardController.prototype);
+  const calls = [];
+  const cards = { querySelectorAll: () => [], append: (card) => calls.push(['append', card.dataset.order]) };
+  controller.columns = [{ dataset: { column: 'in_review' }, querySelector: () => cards }];
+  controller.reload = () => calls.push(['reload']);
+  for (const name of ['rebuildActions', 'updateColumns', 'updateReviewCount', 'updateArchiveIfNeeded', 'focusMovedCard']) {
+    controller[name] = () => calls.push([name]);
+  }
+  controller.live = {};
+  const card = { dataset: { priority: '1', order: '1,5,3' } };
+  controller.applyMove(card, 'in_progress', { ticket: { status: 'in_review', priority: 4, order: '4,9,3' } });
+  assert.deepEqual(calls, [['reload']]);
+  calls.length = 0;
+  controller.applyMove(card, 'in_progress', { ticket: { status: 'in_review', priority: 1, order: '1,9,3' },
+                                              message: 'Movido' });
+  assert.deepEqual(calls[0], ['append', '1,9,3']);
+  assert.equal(card.dataset.status, 'in_review');
+  assert.equal(controller.live.textContent, 'Movido');
 });

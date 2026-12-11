@@ -28,7 +28,9 @@ function editor(tool = 'pen') {
   instance.size = 'medio';
   instance.ops = [];
   instance.redo = [];
-  instance.canvas = { setPointerCapture() {} };
+  instance.canvas = { setPointerCapture() {},
+                      getBoundingClientRect: () => ({ left: 0, top: 0, right: 400, bottom: 300 }) };
+  instance.base = { naturalWidth: 1000, naturalHeight: 800 };
   instance.point = (event) => event.p;
   instance.scale = () => 2;
   instance.render = () => {};
@@ -73,7 +75,8 @@ test('empty text is omitted and confirmed text keeps point size and color', () =
   e.textPoint = [10, 20];
   e.textInput = { hidden: false, value: '  Hola  ' };
   e.commitText();
-  assert.deepEqual(e.ops, [{ t: 'text', text: 'Hola', x: 10, y: 20, size: 32, color: '#e5484d' }]);
+  assert.deepEqual(e.ops, [{ t: 'text', text: 'Hola', x: 10, y: 20, size: 32, color: '#e5484d',
+                             maxW: 974, maxY: 784 }]);
   e.textInput = { hidden: false, value: '  ' };
   e.commitText();
   assert.equal(e.ops.length, 1);
@@ -526,6 +529,30 @@ test('pure editor calculations preserve coordinates perimeter width and text', (
   assert.equal(textMark('   ', [10, 20], 16, 2, 'rojo'), null);
 });
 
+test('the text field of a narrow capture is no wider than its box', async () => {
+  const e = editor('text');
+  e.base = { naturalWidth: 100, naturalHeight: 80 };
+  e.el = { querySelector: () => ({ getBoundingClientRect: () => ({ left: 0, top: 0 }) }) };
+  e.canvas.getBoundingClientRect = () => ({ left: 0, top: 0 });
+  e.textInput = { hidden: true, value: '', style: {}, focus() {} };
+  await withGlobals({ setTimeout: () => {} }, () => e.startText([90, 10]));
+  // Margins of 16 leave 68 image pixels: the writing area starts at 8 and is 34 wide.
+  assert.deepEqual([e.textInput.style.left, e.textInput.style.width, e.textInput.style.minWidth],
+    ['3px', '44px', '0']);
+});
+
+test('a text mark keeps its box and starts earlier near the right edge', () => {
+  const image = { width: 300, height: 200 };
+  // 8px of margin and at least 120px of room, both scaled.
+  assert.deepEqual(textMark('Hola', [10, 20], 16, 1, 'rojo', image),
+    { t: 'text', text: 'Hola', x: 10, y: 20, size: 16, color: 'rojo', maxW: 282, maxY: 192 });
+  assert.deepEqual(textMark('Hola', [290, 20], 16, 1, 'rojo', image),
+    { t: 'text', text: 'Hola', x: 172, y: 20, size: 16, color: 'rojo', maxW: 120, maxY: 192 });
+  // An image narrower than the least room still gets a box inside its margins.
+  const narrow = textMark('Hola', [50, 5], 16, 1, 'rojo', { width: 60, height: 10 });
+  assert.deepEqual([narrow.x, narrow.maxW, narrow.maxY], [8, 44, 16]);
+});
+
 test('editor maps coordinates and samples canvas borders', () => {
   const e = editor('redact');
   e.point = Editor.prototype.point;
@@ -563,6 +590,7 @@ test('text and tool state preserve focus options and marks', async () => {
     '.ts-draw-opts': draw, '.ts-redact-opts': redact,
     '.ts-canvas-wrap': { getBoundingClientRect: () => ({ left: 10, top: 20 }) }
   })[selector] };
+  e.canvas.getBoundingClientRect = () => ({ left: 12, top: 30, right: 512, bottom: 430 });
   e.textInput = { hidden: true, value: 'viejo', style: {}, focus: () => events.push('focus') };
   e.setTool('redact');
   assert.deepEqual([draw.hidden, redact.hidden, e.canvas.style.cursor], [true, false, 'crosshair']);
@@ -571,13 +599,18 @@ test('text and tool state preserve focus options and marks', async () => {
   assert.equal(e.hint.textContent, 'Toca donde va el texto, escríbelo y pulsa Intro.');
   assert.equal(e.canvas.style.cursor, 'text');
   await withGlobals({ setTimeout: () => {} }, () => e.startText([7, 9], { clientX: 31, clientY: 45 }));
+  // Its writing area starts on the mark's box (image pixels / 2 on screen),
+  // 2px into the canvas, behind 5px of padding and border.
   assert.deepEqual([e.textInput.hidden, e.textInput.value, e.textInput.style.left, e.textInput.style.top],
-    [false, '', '21px', '25px']);
+    [false, '', '0.5px', '14.5px']);
   assert.equal(e.textInput.style.fontSize, '16px');
+  // And is as wide as the mark's box: (1000 - 16 - 7) / 2, plus 5px each side.
+  assert.deepEqual([e.textInput.style.width, e.textInput.style.minWidth], ['498.5px', '0']);
   assert.equal(events.at(-1), 'focus');
   e.textInput.value = ' texto ';
   e.commitText();
-  assert.deepEqual(e.ops[0], { t: 'text', text: 'texto', x: 7, y: 9, size: 32, color: '#ffffff' });
+  assert.deepEqual(e.ops[0], { t: 'text', text: 'texto', x: 7, y: 9, size: 32, color: '#ffffff',
+                               maxW: 977, maxY: 784 });
 });
 
 test('views distinguish limits thumbnails plurals and persistence', () => {
@@ -873,7 +906,11 @@ test('rail data uses current path and permissions', async () => {
   await withGlobals({ location: { pathname: '/view', search: '?x=1' } }, () => {
     assert.deepEqual(b.viewState(null), { draft: null, drawerOpen: true,
       chain: { key: 'TS-2' }, tickets: [{ key: 'TS-2' }], loaded: true,
-      path: '/view?x=1', panelUrl: '/panel/', maxImages: 2, canExact: true, persistent: false });
+      path: '/view?x=1', panelUrl: '/panel/', maxImages: 2, canExact: true, canUpload: false,
+      persistent: false });
+    // Uploading is creating: only who can create tickets sees the button.
+    b.cfg.can.add = true;
+    assert.equal(b.viewState(null).canUpload, true);
   });
 });
 
@@ -1021,7 +1058,8 @@ test('permission error is not logged and ordinary failure resets capture', async
     ['Sin red', 'error']]);
   assert.deepEqual(logs.map((item) => item[0]), ['[ticketshot]']);
   assert.equal(logs[0][1].name, 'NetworkError');
-  assert.equal(b.busy, false);
+  // Whatever took the lock releases it, not the error message.
+  assert.equal(b.busy, true);
   assert.equal(b.host.style.display, '');
 });
 
@@ -1286,4 +1324,131 @@ test('panel hash links compare or chain even after the hash is cleared', async (
   assert.deepEqual(done, [['compare', 'TS-3'], ['chain', 'TS-3', true], ['render'], ['toast', ''], ['toast', 'error']]);
   assert.equal(bar.drawerOpen, true);
   assert.equal(loc.hash, '#otra-cosa');
+});
+
+function uploadBar({ draft = null, recording = null, maxImages = 3 } = {}) {
+  const b = Object.create(Bar.prototype);
+  const calls = [];
+  let current = draft;
+  b.cfg = { can: { add: true }, pageToken: 'tok', limits: { maxImages, maxImageBytes: 1000, maxImagePixels: 10000 } };
+  b.deps = { mask: { text: (value) => value } };
+  b.recorder = { state: () => recording };
+  b.drafts = {
+    current: async () => current,
+    create: async (kind, page) => { current = { id: 'd', kind, images: [], ...page }; calls.push(['create', kind, page.pageUrl]); return current; },
+    addImage: async (target, blob, meta) => {
+      target.images.push({ id: 'i' + target.images.length, ...meta });
+      calls.push(['add', blob.name, meta.method, meta.device]);
+      return target;
+    }
+  };
+  b.render = () => calls.push(['render']);
+  b.toast = (message, kind) => calls.push(['toast', message, kind || '']);
+  b.edit = (id) => calls.push(['edit', id]);
+  b.host = { style: { display: '' } };
+  return { b, calls };
+}
+
+// A 20×10 PNG header, enough for the size and format checks.
+const PNG_HEAD = new Uint8Array([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13, 73, 72, 68, 82,
+  0, 0, 0, 20, 0, 0, 0, 10, 8, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 73, 68, 65, 84]);
+const file = (name, size = 40, head = PNG_HEAD) => ({ name, size, read: 0,
+  async arrayBuffer() { this.read += 1; return head.buffer; } });
+const browserImage = { URL: { createObjectURL: () => 'blob:f', revokeObjectURL() {} },
+  Image: class { set src(value) { this.naturalWidth = 20; this.naturalHeight = 10; this.onload(); } },
+  location: { href: 'https://site.test/orders/' }, document: { title: 'Pedidos' } };
+
+test('one uploaded file starts a draft on this page and opens the editor', async () => {
+  const { b, calls } = uploadBar();
+  await withGlobals(browserImage, () => b.addUploads([file('foto.png')]));
+  assert.deepEqual(calls.filter((c) => c[0] !== 'render'), [
+    ['create', 'note', 'https://site.test/orders/'], ['add', 'foto.png', 'upload', ''], ['edit', 'i0']]);
+});
+
+test('each refused file says why, and the rest are still added', async () => {
+  const { b, calls } = uploadBar({ maxImages: 2 });
+  const big = file('grande.png', 2000);
+  const gif = file('animada.gif', 40, new Uint8Array([71, 73, 70, 56, 57, 97, 0, 0, 0, 0, 0, 0]));
+  await withGlobals(browserImage, () => b.addUploads([big, gif, file('a.png'), file('b.png'), file('c.png')]));
+  // The size is checked before reading the file.
+  assert.equal(big.read, 0);
+  assert.deepEqual(calls.filter((c) => c[0] === 'add').map((c) => c[1]), ['a.png', 'b.png']);
+  const errors = calls.find((c) => c[0] === 'toast' && c[2] === 'error')[1];
+  assert.match(errors, /grande\.png: pesa más de/);
+  assert.match(errors, /animada\.gif: no es una imagen PNG, JPEG ni WebP/);
+  assert.match(errors, /c\.png: Límite de 2 capturas/);
+  assert.ok(calls.some((c) => c[0] === 'toast' && /^2 imágenes agregadas/.test(c[1])));
+  assert.ok(!calls.some((c) => c[0] === 'edit'));
+});
+
+test('no upload while recording, nor without permission to create', async () => {
+  const { b, calls } = uploadBar({ recording: { startedAt: 1 } });
+  await withGlobals(browserImage, () => b.addUploads([file('a.png')]));
+  assert.ok(!calls.some((c) => c[0] === 'add'));
+  assert.match(calls.find((c) => c[0] === 'toast')[1], /Primero detén la grabación/);
+  const denied = uploadBar();
+  denied.b.cfg.can.add = false;
+  denied.b.root = { appendChild() { throw new Error('no picker without permission'); } };
+  denied.b.upload();
+});
+
+test('nothing else starts while an upload is checked', async () => {
+  const { b, calls } = uploadBar();
+  let recordings = 0;
+  b.beginRecording = async () => { recordings += 1; };
+  b.recorder.active = () => false;
+  const checked = b.uploadProblem.bind(b);
+  b.uploadProblem = async (file) => {
+    // The reviewer starts a recording, a capture, or another upload meanwhile.
+    b.startRecording();
+    await assert.rejects(b.capture('visible', 'manual', 'note'), /Ya hay una captura en curso/);
+    await b.addUploads([file]);
+    return checked(file);
+  };
+  await withGlobals(browserImage, () => b.addUploads([file('a.png')]));
+  assert.equal(recordings, 0);
+  assert.equal(b.busy, false);
+  assert.deepEqual(calls.filter((c) => c[0] === 'add').map((c) => c[1]), ['a.png']);
+  assert.ok(calls.some((c) => c[0] === 'toast' && /Ya hay una captura en curso/.test(c[1])));
+});
+
+test('a capture refused during an upload does not free the lock', async () => {
+  const { b, calls } = uploadBar();
+  let recordings = 0;
+  b.beginRecording = async () => { recordings += 1; };
+  b.recorder.active = () => false;
+  const checked = b.uploadProblem.bind(b);
+  b.uploadProblem = async (file) => {
+    // Through the rail: shot() catches the refusal and shows it.
+    await withGlobals({ window: {} }, () => b.shot('visible'));
+    assert.equal(b.busy, true);
+    b.startRecording();
+    return checked(file);
+  };
+  await withGlobals(browserImage, () => b.addUploads([file('a.png')]));
+  assert.equal(recordings, 0);
+  assert.equal(b.busy, false);
+  assert.ok(calls.some((c) => c[0] === 'toast' && /Ya hay una captura en curso/.test(c[1])));
+  assert.deepEqual(calls.filter((c) => c[0] === 'add').map((c) => c[1]), ['a.png']);
+});
+
+test('a slot taken while a file was checked is noticed before adding', async () => {
+  const { b, calls } = uploadBar({ maxImages: 1 });
+  const checked = b.uploadProblem.bind(b);
+  b.uploadProblem = async (file) => {
+    // Another tab filled the draft's last slot meanwhile.
+    await b.drafts.addImage(await b.drafts.create('note', b.pageInfo()), { name: 'otra' }, { method: 'dom' });
+    return checked(file);
+  };
+  await withGlobals(browserImage, () => b.addUploads([file('a.png')]));
+  assert.deepEqual(calls.filter((c) => c[0] === 'add').map((c) => c[1]), ['otra']);
+  assert.match(calls.find((c) => c[0] === 'toast')[1], /a\.png: Límite de 1 capturas/);
+});
+
+test('a file the browser cannot open is refused', async () => {
+  const { b, calls } = uploadBar();
+  await withGlobals({ ...browserImage, Image: class { set src(value) { this.onerror(); } } },
+    () => b.addUploads([file('rota.png')]));
+  assert.ok(!calls.some((c) => c[0] === 'add'));
+  assert.match(calls.find((c) => c[0] === 'toast')[1], /rota\.png: no se pudo abrir/);
 });

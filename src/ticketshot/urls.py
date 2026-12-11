@@ -12,6 +12,7 @@ urlpatterns = [
     path("images/<int:pk>/", api.image_view, name="image"),
     path("panel/", panel.panel, name="panel"),
     path("panel/queue/", panel.panel_queue, name="panel_queue"),
+    path("panel/new/", panel.panel_new, name="panel_new"),
     path("panel/<str:key>/", panel.panel_detail, name="panel_detail"),
     path("panel/<str:key>/debug/<int:pk>/", panel.panel_debug, name="panel_debug"),
 ]

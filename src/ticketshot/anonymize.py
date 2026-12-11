@@ -109,6 +109,17 @@ def url(value):
     return _joined(parts, host, path, query, fragment)
 
 
+def site(value):
+    """Only the scheme, host, and port of an address; anything else is ""."""
+    try:
+        parts = urlsplit(str(value or "").strip())
+    except ValueError:
+        return ""
+    if parts.scheme not in ("http", "https") or not parts.netloc:
+        return ""
+    return f"{parts.scheme}://{_host(parts)}"
+
+
 def value(item):
     """Mask a value derived from the URL, such as a view argument."""
     return mask_text(str(item), _active_patterns(), url_mark)

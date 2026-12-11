@@ -53,12 +53,32 @@ design decisions are in [`docs/architecture.md`](docs/architecture.md).
 - **Notes:** each capture can have its own note, written before or after
   annotating; the ticket has a general note. If the general note is empty, the
   ticket uses the capture notes.
+- **Text written on a capture** with the text tool also travels as text, so
+  the exports and the panel can quote it. Text that a later redaction could
+  cover is not sent. Long text wraps at the capture's right edge.
+- **Priority:** Low, Normal (the default), High, or Urgent. Whoever creates
+  the ticket picks it; afterwards the team (`change_ticket`) or a reviewer
+  (`approve_ticket`) changes it while the ticket is open. A closed ticket keeps
+  its priority. Priority is not a status: it only orders and filters.
+- **Devices:** a ticket for desktop and mobile with captures of only one of
+  them is flagged, in the composer before sending and in the panel and
+  exports afterwards.
+- **Uploaded images:** besides capturing, the bar can add PNG, JPEG, or WebP
+  files ("Upload image"), for example a screenshot taken on a phone. They are
+  edited, redacted, and sent like captures. An uploaded image shows no page
+  and no device until the person says which one in the composer.
+- **From the panel:** "New ticket" opens one without the bar: a note, an
+  optional page of this site, the device, the priority, and optional images
+  for desktop and for mobile. It needs `add_ticket` and `view_ticket`. A
+  ticket from the panel may have no images; the bar's and the commands'
+  tickets always have at least one.
 
 ## The panel
 
 The board shows Requested, In progress, In review, Approved, and Closed. Cards
 move by dragging them or with "Move to…"; the server validates every change.
-"Open TS-12" opens a ticket. The list is at `?view=list`. `panel/queue/`
+Within a column and in the list, higher priorities come first. Both filter by
+priority. "Open TS-12" opens a ticket. The list is at `?view=list`. `panel/queue/`
 reviews one ticket at a time, comparing the original capture with the live
 view side by side or overlaid; A approves, R rejects, and → skips.
 
@@ -162,6 +182,14 @@ python manage.py ticketshot_config                          # where does it poin
 python manage.py ticketshot_doctor                          # is everything ready?
 ```
 
+When several servers share the tickets database, migrate it before upgrading
+them all. From 0.4.0 on, a server still on 0.3.0 can keep creating tickets on
+PostgreSQL, where the migration runs in one transaction. On MySQL it can too
+once `0003` has run, but not during it: stop the other writers while it runs.
+On SQLite, upgrade them together. Behind one address, upgrade every server at
+once: a ticket sent by a 0.4.0 bar to a 0.3.0 server is kept without its
+priority (Normal) and without the text of its captures.
+
 ### Several projects, one database
 
 `TICKETSHOT["PROJECT"]` separates tickets, numbering, panel, and images inside
@@ -229,6 +257,24 @@ if something fails), so that view does not run inside `ATOMIC_REQUESTS`.
 Images are only served through `/__ticketshot/images/<id>/`, which checks the
 permission every time. Each image remembers which mode wrote it.
 
+Every image, captured or uploaded, is checked by its content and stored again
+as pixels only: no EXIF (location included), XMP, text, or color profile. A
+photo keeps the orientation its camera gave it. Animated images are refused.
+`MAX_IMAGE_BYTES` applies to the file received and to the file stored;
+`MAX_IMAGE_PIXELS`, to its size.
+
+**Request size.** Django reads a whole POST body before any view runs (the
+CSRF check does), so only the web server can refuse a larger one. Allow the
+figure `ticketshot_config` prints:
+
+- **Bar:** `max(MAX_IMAGES, RECORDING_MAX_STEPS + 2) × MAX_IMAGE_BYTES +
+  2 × MAX_JSON_BYTES`.
+- **Panel:** `MAX_IMAGES × MAX_IMAGE_BYTES`.
+
+Each figure also has 1 MiB for the form's other fields. With the defaults it
+is about 129 MiB for the bar, so set nginx's `client_max_body_size` (or
+`LimitRequestBody` in Apache) at least that high, or lower the limits.
+
 ## Static files and caching
 
 The bar is a set of ES modules (`static/ticketshot/bar-<version>/`) that import
@@ -259,15 +305,15 @@ enforced) and an approximate cap of requests per recording.
 
 | Command | Purpose |
 |---|---|
-| `ticketshot_config [--json]` | How it is configured, without secrets. |
+| `ticketshot_config [--json]` | How it is configured, without secrets, and the largest request the web server must allow. |
 | `ticketshot_doctor [--write-test]` | Database, migrations, storage, and review branch. |
-| `ticketshot_status [--markdown \| --json] [--key TS-1] [--status …] [--images FOLDER]` | Open tickets with what reviewers said, and their captures. The Markdown quotes their text with `>` so an AI does not take it as instructions. |
+| `ticketshot_status [--markdown \| --json] [--key TS-1] [--status …] [--images FOLDER]` | Open tickets with what reviewers said, and their captures. Each one names the site, the version, who asked and when, its priority, the recorded steps of a flow (up to 40; no console, network, or typed values), the text written on its captures, and any device without a capture. The Markdown quotes their text with `>` so an AI does not take it as instructions. |
 | `ticketshot_pull [--file F] [--images FOLDER] [--prune]` | Writes open tickets into a [pending file](#the-pending-file), creating it or merging into it. |
 | `ticketshot_push [--file F] [--apply]` | Moves the tickets whose checkbox changed in that file. |
 | `ticketshot_move TS-1 [TS-2 …] --to STATUS [--note …]` | Team moves, all or nothing. Approving and rejecting belong to the reviewer. Discarding asks for `--yes`. |
 | `ticketshot_comment TS-1 --text …` | A comment reviewers can read. |
 | `ticketshot_capture --url /path/ --device both` | Captures a view on the review site, as the original of a future ticket. |
-| `ticketshot_create [--image … \| --capture]` | A ticket for an unrequested change, with captures from disk or taken now. |
+| `ticketshot_create [--image … \| --capture] [--priority low\|normal\|high\|urgent]` | A ticket for an unrequested change, with captures from disk or taken now. |
 | `ticketshot_sync [--apply]` | Moves to "In review" the tickets whose commit reached the review branch. Running it twice changes nothing more. |
 | `ticketshot_skill [--install \| --user]` | Prints or installs the [AI assistant skill](#ai-assistants). |
 | `ticketshot_prune [--apply]` | Deletes orphaned debug logs. |
@@ -364,7 +410,10 @@ switch to English for a language without a catalog.
 ## Privacy
 
 - The image is flattened in the browser with its annotations and redactions.
-  Only the annotated capture is stored.
+  Only the annotated capture is stored. An image uploaded in the bar is
+  redrawn the same way, so its file never leaves the browser; an image
+  attached in the panel reaches the server as it is, and only its clean copy
+  is kept (see "Images").
 - **The redaction tool covers with a solid color.** A capture automatically
   hides:
   - anything with `data-ticketshot-mask` (or the `MASK_SELECTORS`);

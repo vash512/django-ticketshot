@@ -19,6 +19,7 @@
     </nav>
     {% if review_branch %}<span class="tsp-chip" title="{% translate 'Review branch' %}">{% translate "Branch" %} {{ review_branch }}</span>{% endif %}
     <span class="tsp-grow"></span>
+    {% if can.add %}<a class="tsp-btn tsp-primary" href="{% url 'ticketshot:panel_new' %}"{% if request.resolver_match.url_name == 'panel_new' %} aria-current="page"{% endif %}>{% translate "New ticket" %}</a>{% endif %}
     <span class="tsp-user">{{ user_label }}</span>
   </header>
   <main class="tsp-main">

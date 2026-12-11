@@ -769,6 +769,32 @@ test('arrow rectangle redaction and text draw visible geometry', async () => {
   assert.deepEqual(calls, []);
 });
 
+test('text marks wrap inside their box and rise to fit the bottom', async () => {
+  const { textLayout, wrapParagraph } = await load('draw.js');
+  // Each character measures 10px.
+  const measure = (text) => text.length * 10;
+  assert.deepEqual(wrapParagraph('uno dos tres', 70, measure), ['uno dos', 'tres']);
+  assert.deepEqual(wrapParagraph('abcdefghij xy', 40, measure), ['abcd', 'efgh', 'ij', 'xy']);
+  assert.deepEqual(wrapParagraph('', 40, measure), ['']);
+  const op = { text: 'uno dos tres\ncuatro', x: 4, y: 90, size: 20, maxW: 70, maxY: 100 };
+  // Three lines of 25px must end at 100, so the block starts at 25.
+  assert.deepEqual(textLayout(op, measure),
+    [{ text: 'uno dos', x: 4, y: 25 }, { text: 'tres', x: 4, y: 50 }, { text: 'cuatro', x: 4, y: 75 }]);
+  // A block taller than the image starts at the top.
+  assert.equal(textLayout({ ...op, maxY: 40 }, measure)[0].y, 0);
+  // A mark saved before boxes existed draws as typed.
+  assert.deepEqual(textLayout({ text: 'uno dos tres', x: 4, y: 5, size: 20 }, measure),
+    [{ text: 'uno dos tres', x: 4, y: 5 }]);
+});
+
+test('only text no later redaction can cover is sent as text', async () => {
+  const { visibleTexts } = await load('draw.js');
+  assert.deepEqual(visibleTexts(undefined), []);
+  assert.deepEqual(visibleTexts([{ t: 'text', text: 'a' }, { t: 'pen' }, { t: 'text', text: 'b' }]), ['a', 'b']);
+  assert.deepEqual(visibleTexts([{ t: 'text', text: 'a' }, { t: 'redact' }, { t: 'text', text: 'b' }]), ['b']);
+  assert.deepEqual(visibleTexts([{ t: 'text', text: 'a' }, { t: 'redact-brush' }]), []);
+});
+
 test('pure geometry preserves tips border and line spacing', async () => {
   const { arrowGeometry, redactionBorder, textLines } = await load('draw.js');
   const arrow = arrowGeometry({ x1: 0, y1: 0, x2: 100, y2: 0, w: 2 });
@@ -883,5 +909,124 @@ test('site dialogs appear in recordings while bar dialogs do not', async () => {
     present = [];
     recorder.scanDialogs();
     assert.deepEqual(dialogs(), [['Confirmar pago', 'abierta'], ['Confirmar pago', 'cerrada']]);
+  });
+});
+
+// ------------------------------------------------------------- uploads
+
+function bytes(...parts) {
+  const out = [];
+  for (const part of parts) {
+    if (typeof part === 'string') for (const ch of part) out.push(ch.charCodeAt(0));
+    else out.push(...part);
+  }
+  return new Uint8Array(out);
+}
+const be32 = (n) => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
+const le16 = (n) => [n & 255, (n >>> 8) & 255];
+const le24 = (n) => [n & 255, (n >>> 8) & 255, (n >>> 16) & 255];
+const pngChunk = (kind, data = []) => [...be32(data.length), ...bytes(kind), ...data, 0, 0, 0, 0];
+const PNG_SIGNATURE = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
+
+test('an upload is read from its first bytes, not its name or type', async () => {
+  const { imageHeader } = await load('upload.js');
+  const ihdr = pngChunk('IHDR', [...be32(1170), ...be32(2532), 8, 2, 0, 0, 0]);
+  assert.deepEqual(imageHeader(bytes(PNG_SIGNATURE, ihdr, pngChunk('IDAT', [1]))),
+    { type: 'png', width: 1170, height: 2532, animated: false });
+  // An animated PNG says so before its image data.
+  assert.equal(imageHeader(bytes(PNG_SIGNATURE, ihdr, pngChunk('acTL', [0, 0, 0, 2, 0, 0, 0, 0]),
+    pngChunk('IDAT', [1]))).animated, true);
+  // A JPEG with a large EXIF block before its size.
+  const app1 = [0xFF, 0xE1, ...[0x01, 0x02], ...new Array(256).fill(0)];
+  const sof0 = [0xFF, 0xC0, 0x00, 0x11, 0x08, ...[0x0B, 0xB8], ...[0x0F, 0xA0], 0x03];
+  assert.deepEqual(imageHeader(bytes([0xFF, 0xD8], app1, sof0, new Array(20).fill(0))),
+    { type: 'jpeg', width: 4000, height: 3000, animated: false });
+  // Image data before any size: unreadable.
+  assert.equal(imageHeader(bytes([0xFF, 0xD8, 0xFF, 0xDA, 0, 4, 0, 0], new Array(10).fill(0))), null);
+  const riff = (kind, body) => bytes('RIFF', [0, 0, 0, 0], 'WEBP', kind, [0, 0, 0, 0], body);
+  assert.deepEqual(imageHeader(riff('VP8X', [0x02, 0, 0, 0, ...le24(799), ...le24(599), 0, 0])),
+    { type: 'webp', width: 800, height: 600, animated: true });
+  const lossless = (640 - 1) | ((480 - 1) << 14);
+  assert.deepEqual(imageHeader(riff('VP8L', [0x2F, lossless & 255, (lossless >>> 8) & 255,
+    (lossless >>> 16) & 255, (lossless >>> 24) & 255, 0, 0, 0, 0, 0])),
+  { type: 'webp', width: 640, height: 480, animated: false });
+  assert.deepEqual(imageHeader(riff('VP8 ', [0, 0, 0, 0x9D, 0x01, 0x2A, ...le16(320), ...le16(200), 0, 0])),
+    { type: 'webp', width: 320, height: 200, animated: false });
+  for (const other of [bytes('GIF89a', new Array(20).fill(0)), bytes('<svg></svg>'), new Uint8Array(0)]) {
+    assert.equal(imageHeader(other), null);
+  }
+});
+
+test('an upload is refused for its size, format, animation, or pixels', async () => {
+  const { headerProblem, sizeProblem, uploadDetails } = await load('upload.js');
+  const limits = { maxImageBytes: 12 * 1048576, maxImagePixels: 1000 };
+  assert.equal(sizeProblem(12 * 1048576, limits), '');
+  assert.equal(sizeProblem(12 * 1048576 + 1, limits), 'pesa más de 12 MB');
+  assert.equal(headerProblem(null, limits), 'no es una imagen PNG, JPEG ni WebP');
+  assert.equal(headerProblem({ width: 10, height: 10, animated: true }, limits), 'no se aceptan imágenes animadas');
+  assert.equal(headerProblem({ width: 0, height: 10 }, limits), 'no es una imagen válida');
+  assert.equal(headerProblem({ width: 40, height: 26 }, limits), 'tiene demasiados píxeles');
+  assert.equal(headerProblem({ width: 40, height: 25 }, limits), '');
+  // It shows no page, and nobody said which device yet.
+  assert.deepEqual(uploadDetails(Date.UTC(2026, 11, 11)), { role: 'manual', method: 'upload',
+    capturedAt: '2026-12-11T00:00:00.000Z', device: '' });
+});
+
+test('an image larger than the limit is sent as JPEG, then smaller', async () => {
+  const { flattenWithin, shrunkRatio } = await load('draw.js');
+  assert.ok(Math.abs(shrunkRatio(1, 400, 100) - 0.45) < 1e-9);
+  const made = [];
+  const sizes = { 'image/webp': [900], 'image/jpeg': [500, 300, 90] };
+  const revoked = [];
+  const canvasFor = () => {
+    const calls = [];
+    const canvas = { calls, getContext: () => new Proxy({}, { get: (target, name) => (name in target ? target[name] :
+      (...args) => calls.push([name, ...args])), set: (target, name, value) => { target[name] = value; calls.push(['set', name, value]); return true; } }),
+    toBlob: (callback, type) => callback({ type: type || 'image/webp', size: sizes[type || 'image/webp'].shift() }) };
+    made.push(canvas);
+    return canvas;
+  };
+  await withGlobals({ URL: { createObjectURL: () => 'blob:up', revokeObjectURL: (url) => revoked.push(url) },
+    Image: class { set src(value) { this.naturalWidth = 1000; this.naturalHeight = 800; this.onload(); } },
+    document: { createElement: canvasFor } }, async () => {
+    const box = { t: 'box', x1: 1, y1: 2, x2: 4, y2: 6, w: 1, color: '#000' };
+    const out = await flattenWithin({ type: 'image/jpeg' }, [box], 100);
+    assert.deepEqual(out, { type: 'image/jpeg', size: 90 });
+  });
+  assert.equal(made.length, 4);
+  // The marks are drawn once, at full size; the smaller tries only scale
+  // that flattened canvas, on white.
+  assert.equal(made[0].calls.filter((call) => call[0] === 'strokeRect').length, 1);
+  for (const smaller of made.slice(1)) {
+    assert.ok(!smaller.calls.some((call) => call[0] === 'strokeRect'));
+    assert.ok(smaller.calls.some((call) => call[0] === 'fillRect'));
+    assert.ok(smaller.calls.some((call) => call[0] === 'drawImage' && call[1] === made[0] &&
+      call[4] === smaller.width && call[5] === smaller.height));
+  }
+  assert.deepEqual(made.map((c) => c.width), [1000, 1000, 402, 209]);
+  assert.deepEqual(revoked, ['blob:up']);
+  // Still too large after three smaller tries: an error, and the URL is freed.
+  sizes['image/webp'] = [900];
+  sizes['image/jpeg'] = [500, 400, 300, 200];
+  await withGlobals({ URL: { createObjectURL: () => 'blob:up2', revokeObjectURL: (url) => revoked.push(url) },
+    Image: class { set src(value) { this.naturalWidth = 100; this.naturalHeight = 100; this.onload(); } },
+    document: { createElement: canvasFor } }, async () => {
+    await assert.rejects(flattenWithin({}, [], 100), /sigue pesando demasiado/);
+  });
+  assert.equal(revoked.at(-1), 'blob:up2');
+});
+
+test('a draft started by an upload sends the page it was started on', async () => {
+  const { payloadOf, imageAttachment } = await load('api.js');
+  assert.deepEqual(imageAttachment(2, 'image/jpeg'), { field: 'image_2', filename: 'image_2.jpg' });
+  const draft = { id: 'd', kind: 'note', images: [{ method: 'upload' }],
+    pageUrl: 'https://site.test/orders/', pageTitle: 'Pedidos', pageToken: 'tok' };
+  await withGlobals({ location: { href: 'https://site.test/elsewhere/' } }, () => {
+    const payload = payloadOf({ pageToken: 'now' }, { title: 'Otra' }, draft, 'n', {}, []);
+    assert.deepEqual([payload.pageUrl, payload.pageTitle, payload.pageToken],
+      ['https://site.test/orders/', 'Pedidos', 'tok']);
+    // A capture's own page still comes first.
+    draft.images.unshift({ pageUrl: 'https://site.test/capture/', pageTitle: 'C', pageToken: 'c' });
+    assert.equal(payloadOf({}, {}, draft, 'n', {}, []).pageUrl, 'https://site.test/capture/');
   });
 });

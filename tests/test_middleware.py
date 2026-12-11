@@ -55,7 +55,7 @@ class InjectionTests(TicketShotTestCase):
         self.assertEqual(cfg["user"], "Ana Prueba (probador)")
         self.assertEqual(cfg["recordingCookie"], "ticketshot_rec")
         self.assertEqual(cfg["deviceBreakpoint"], 768)
-        self.assertEqual(cfg["can"], {"view": False, "comment": True, "work": False,
+        self.assertEqual(cfg["can"], {"add": True, "view": False, "comment": True, "work": False,
                                       "approve": False, "debug": False})
         self.assertTrue(cfg["csrf"])
 
@@ -64,6 +64,10 @@ class InjectionTests(TicketShotTestCase):
         cfg = config_of(self.client.get("/page/"))
         self.assertTrue(cfg["can"]["approve"])
         self.assertTrue(cfg["can"]["view"])
+        # The bar offers uploads only to who can create tickets.
+        self.assertTrue(cfg["can"]["add"])
+        self.assertEqual(cfg["limits"]["maxImageBytes"], 12 * 1024 * 1024)
+        self.assertEqual(cfg["limits"]["maxImagePixels"], 60_000_000)
 
     def test_no_bar_without_permission(self):
         self.client.force_login(make_user("sin_permiso", perms=()))

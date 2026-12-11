@@ -1,6 +1,8 @@
 """Boundary cases for previously missed module behavior."""
 import re
+import struct
 import tempfile
+import zlib
 from io import BytesIO, StringIO
 from pathlib import Path
 from types import SimpleNamespace
@@ -11,14 +13,14 @@ from django.contrib import admin
 from django.contrib.auth.models import Group
 from django.core.exceptions import ImproperlyConfigured, ValidationError
 from django.core.management import CommandError, call_command
-from django.db import connections
+from django.db import DatabaseError, connections
 from django.http import HttpResponse, StreamingHttpResponse
 from django.test import SimpleTestCase, override_settings
 from django.test.utils import CaptureQueriesContext
-from django.utils import timezone
+from django.utils import timezone, translation
 from PIL import Image
 
-from ticketshot import (admin as ts_admin, conf, imaging, middleware, permissions, revision,
+from ticketshot import (admin as ts_admin, conf, imaging, middleware, permissions, revision, storage,
                         timeline, urltemplate, users)
 from ticketshot.checks import check_configuration
 from ticketshot.management import destination
@@ -142,6 +144,109 @@ class ImagingTests(TicketShotTestCase):
             with self.assertRaises(ValidationError):
                 imaging._check_size(1001)
 
+    def test_a_turned_photo_stands_upright_without_its_exif(self):
+        # A phone photo stored 40×30 with "rotate 90°" (orientation 6).
+        buffer = BytesIO()
+        exif = Image.Exif()
+        exif[0x0112] = 6
+        exif[0x8825] = {1: "N"}  # A location block, which must not survive.
+        Image.new("RGB", (40, 30), (200, 10, 10)).save(buffer, "JPEG", exif=exif)
+        clean = imaging.normalize(buffer.getvalue())
+        self.assertEqual((clean.width, clean.height), (30, 40))
+        stored = Image.open(BytesIO(clean.data))
+        self.assertEqual(stored.size, (30, 40))
+        self.assertEqual(len(stored.getexif()), 0)
+
+    def test_an_unsupported_format_names_the_ones_that_are(self):
+        buffer = BytesIO()
+        Image.new("RGB", (4, 4)).save(buffer, "GIF")
+        with translation.override("en"), self.assertRaisesMessage(ValidationError, "PNG, JPEG, or WebP"):
+            imaging.normalize(buffer.getvalue())
+
+    def test_only_pixels_are_stored_in_every_format(self):
+        # A photo with a color profile, EXIF, and XMP.
+        buffer = BytesIO()
+        exif = Image.Exif()
+        exif[0x010F] = "PhoneMaker"
+        Image.new("RGB", (20, 10), (10, 120, 200)).save(
+            buffer, "JPEG", exif=exif, icc_profile=b"profile", xmp=b"<x:xmpmeta/>")
+        for fmt in ("PNG", "WEBP", "JPEG"):
+            with ts(IMAGE_FORMAT=fmt):
+                stored = Image.open(BytesIO(imaging.normalize(buffer.getvalue()).data))
+            leftovers = set(stored.info) & {"icc_profile", "exif", "xmp", "XML:com.adobe.xmp"}
+            self.assertEqual(leftovers, set(), fmt)
+            self.assertEqual(len(stored.getexif()), 0, fmt)
+
+    def test_the_stored_image_must_fit_the_limit_too(self):
+        # Noise compresses badly: a small JPEG becomes a much larger PNG.
+        noise = Image.effect_noise((120, 120), 100).convert("RGB")
+        buffer = BytesIO()
+        noise.save(buffer, "JPEG", quality=20)
+        sent = len(buffer.getvalue())
+        with ts(IMAGE_FORMAT="PNG", MAX_IMAGE_BYTES=sent + 10), translation.override("en"):
+            with self.assertRaisesMessage(ValidationError, "Once saved"):
+                imaging.normalize(buffer.getvalue())
+
+    def test_animations_are_refused_but_phone_photos_are_not(self):
+        frames = [Image.new("RGB", (8, 8), color) for color in ((255, 0, 0), (0, 0, 255))]
+        for fmt in ("PNG", "WEBP"):
+            buffer = BytesIO()
+            frames[0].save(buffer, fmt, save_all=True, append_images=frames[1:], duration=100)
+            with translation.override("en"), self.assertRaisesMessage(ValidationError, "Animated"):
+                imaging.normalize(buffer.getvalue())
+        # Phones save photos as MPO: a JPEG with a second, hidden picture.
+        buffer = BytesIO()
+        frames[0].save(buffer, "MPO", save_all=True, append_images=frames[1:])
+        self.assertEqual(Image.open(BytesIO(buffer.getvalue())).format, "MPO")
+        self.assertEqual(imaging.normalize(buffer.getvalue()).width, 8)
+
+    def test_a_decompression_bomb_is_a_validation_error(self):
+        # A PNG header claiming 30000×30000 pixels, with no data behind it.
+        def chunk(kind, data):
+            return (struct.pack(">I", len(data)) + kind + data +
+                    struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF))
+        header = struct.pack(">IIBBBBB", 30000, 30000, 8, 2, 0, 0, 0)
+        bomb = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IEND", b"")
+        with ts(MAX_IMAGE_PIXELS=10**10), translation.override("en"):
+            with self.assertRaisesMessage(ValidationError, "too many pixels"):
+                imaging.normalize(bomb)
+
+    def test_a_transparent_color_stays_transparent_and_jpeg_shows_white(self):
+        # An RGB PNG whose red is transparent (tRNS), next to a blue pixel.
+        source = Image.new("RGB", (2, 1), (255, 0, 0))
+        source.putpixel((1, 0), (0, 0, 255))
+        buffer = BytesIO()
+        source.save(buffer, "PNG", transparency=(255, 0, 0))
+        with ts(IMAGE_FORMAT="PNG"):
+            stored = Image.open(BytesIO(imaging.normalize(buffer.getvalue()).data)).convert("RGBA")
+        self.assertEqual(stored.getpixel((0, 0))[3], 0)
+        self.assertEqual(stored.getpixel((1, 0)), (0, 0, 255, 255))
+        # A fully transparent red pixel, saved as JPEG: white, not red.
+        clear = Image.new("RGBA", (8, 8), (255, 0, 0, 0))
+        buffer = BytesIO()
+        clear.save(buffer, "PNG")
+        with ts(IMAGE_FORMAT="JPEG"):
+            stored = Image.open(BytesIO(imaging.normalize(buffer.getvalue()).data)).convert("RGB")
+        self.assertTrue(all(channel > 245 for channel in stored.getpixel((4, 4))))
+
+    def test_no_color_survives_under_full_transparency(self):
+        # Left half: a color under alpha 0. Right half: the same color, half visible.
+        hidden = Image.new("RGBA", (32, 16), (200, 10, 123, 0))
+        hidden.paste((200, 10, 123, 128), (16, 0, 32, 16))
+        buffer = BytesIO()
+        hidden.save(buffer, "PNG")
+        with ts(IMAGE_FORMAT="PNG"):
+            stored = Image.open(BytesIO(imaging.normalize(buffer.getvalue()).data)).convert("RGBA")
+        self.assertEqual(stored.getpixel((4, 8)), (0, 0, 0, 0))
+        self.assertEqual(stored.getpixel((28, 8)), (200, 10, 123, 128))
+        # Lossy WebP blurs colors near edges; far from them, nothing remains.
+        with ts(IMAGE_FORMAT="WEBP"):
+            stored = Image.open(BytesIO(imaging.normalize(buffer.getvalue()).data)).convert("RGBA")
+        red, _green, blue, alpha = stored.getpixel((4, 8))
+        self.assertEqual(alpha, 0)
+        self.assertLess(max(red, blue), 40)
+        self.assertGreater(stored.getpixel((28, 8))[0], 150)
+
     def test_transparency_is_detected_and_kept_where_the_format_allows(self):
         palette = Image.new("P", (2, 2))
         palette.info["transparency"] = 0
@@ -168,6 +273,27 @@ class IntakeTests(TicketShotTestCase):
         writes = [q["sql"] for q in queries
                   if "ticketshot_ticketimage" in q["sql"] and q["sql"].lstrip().upper().startswith(("INSERT", "UPDATE"))]
         self.assertEqual(len(writes), 2)
+
+    def test_a_row_that_fails_to_save_leaves_no_file(self):
+        self.client.force_login(make_user())
+        payload, files = self.note_payload(images=2)
+        real_save = TicketImage.save
+        written = []
+
+        def save_then_fail(item, *args, **kwargs):
+            # The second image's file is written; its row is not.
+            written.append(item.image.name)
+            if len(written) == 2:
+                raise DatabaseError("disk full")
+            return real_save(item, *args, **kwargs)
+
+        with mock.patch.object(TicketImage, "save", save_then_fail):
+            with self.assertRaises(DatabaseError):
+                self.post(payload, files)
+        backend = storage.backend_for(conf.current().storage)
+        self.assertEqual(len(written), 2)
+        self.assertEqual([name for name in written if backend.exists(name)], [])
+        self.assertFalse(Ticket.objects.exists())
 
 
 class InjectionTests(TicketShotTestCase):

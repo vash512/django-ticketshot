@@ -26,7 +26,7 @@ class PanelBoardTests(TicketShotTestCase):
         self.assertIn('data-targets="requested,approved"', html)
         self.assertIn("Sigue sin funcionar", html)
         self.assertIn(f'/__ticketshot/images/{self.review.images.get().pk}/', html)
-        self.assertIn('type="module" src="/static/ticketshot/bar-0.3.0/board.js', html)
+        self.assertIn('type="module" src="/static/ticketshot/bar-0.4.0/board.js', html)
         self.assertIn("Cola de revisión (<span data-review-count>1</span>)", html)
 
     def test_every_card_has_open_button_to_ticket_detail(self):

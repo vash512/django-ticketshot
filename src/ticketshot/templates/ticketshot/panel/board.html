@@ -6,6 +6,7 @@
 <form class="tsp-filters tsp-board-filters" method="get" role="search">
   <label class="tsp-field tsp-field-grow"><span>{% translate "Search" %}</span><input type="search" name="q" value="{{ query }}" placeholder="{% translate "Key, text, path, or author" %}"></label>
   <label class="tsp-field"><span>{% translate "Device" %}</span><select name="device"><option value="">{% translate "All" %}</option>{% for value, label in devices %}<option value="{{ value }}"{% if value == device %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+  {% include "ticketshot/panel/priority_filter.html" %}
   <label class="tsp-check"><input type="checkbox" name="unread" value="1"{% if only_news %} checked{% endif %}>{% translate "With updates" %}</label>
   <label class="tsp-check"><input type="checkbox" name="recordings" value="1"{% if only_flows %} checked{% endif %}>{% translate "Recorded flows" %}</label>
   <label class="tsp-check"><input type="checkbox" name="unsolicited" value="1"{% if only_skill %} checked{% endif %}>{% translate "Unsolicited" %}</label>
@@ -15,19 +16,19 @@
 {{ target_map|json_script:"tsp-target-map" }}
 <p id="tsp-board-live" class="tsp-visually-hidden" role="status" aria-live="polite"></p>
 <div class="tsp-board-scroll" aria-label="{% translate "Board columns" %}" tabindex="0">
-  <div class="tsp-board" data-board data-can-approve="{{ can.approve|yesno:'true,false' }}">
+  <div class="tsp-board" data-board data-can-approve="{{ can.approve|yesno:'true,false' }}" data-priority-filter="{{ priority|default_if_none:'' }}">
     {% for column in columns %}
     <section class="tsp-column" data-column="{{ column.status }}" aria-labelledby="column-{{ column.status }}">
       <h2 id="column-{{ column.status }}">{{ column.title }} <span class="tsp-column-count" data-count>{{ column.count }}</span></h2>
       <div class="tsp-column-cards" data-cards>
         {% for t in column.cards %}
-        <article class="tsp-board-card" data-key="{{ t.key }}" data-status="{{ t.status }}" data-targets="{{ t.board_target_values }}" data-action-url="{% url 'ticketshot:ticket_action' t.key %}"{% if t.board_targets %} draggable="true"{% endif %}>
+        <article class="tsp-board-card" data-key="{{ t.key }}" data-status="{{ t.status }}" data-targets="{{ t.board_target_values }}" data-action-url="{% url 'ticketshot:ticket_action' t.key %}" data-priority="{{ t.priority }}" data-order="{{ t.board_order }}"{% if t.board_targets %} draggable="true"{% endif %}>
           <a class="tsp-card-link" href="{% url 'ticketshot:panel_detail' t.key %}">
             {% if t.first_image_id %}<img class="tsp-thumbnail" src="{% url 'ticketshot:image' t.first_image_id %}" alt="Captura original de {{ t.key }}" loading="lazy">{% else %}<span class="tsp-thumbnail tsp-thumbnail-empty" aria-hidden="true"></span>{% endif %}
             <span class="tsp-card-content">
               <span class="tsp-card-head"><strong class="tsp-key">{{ t.key }}</strong>{% if t.is_new %}<span class="tsp-new">{% translate "Updates" %}</span>{% endif %}</span>
               <span class="tsp-card-note">{{ t.note|truncatechars:125 }}</span>
-              <span class="tsp-chips"><span class="tsp-tag">{{ t.get_device_display }}</span>{% if t.kind == 'recording' %}<span class="tsp-tag">{% translate "Recorded flow" %}</span>{% endif %}{% if t.source == 'skill' %}<span class="tsp-tag">{% translate "Unsolicited" %}</span>{% endif %}{% if t.parent %}<span class="tsp-tag">{% translate "Chained to" %} {{ t.parent.key }}</span>{% endif %}</span>
+              <span class="tsp-chips">{% include "ticketshot/panel/priority_chip.html" %}<span class="tsp-tag">{{ t.get_device_display }}</span>{% if t.kind == 'recording' %}<span class="tsp-tag">{% translate "Recorded flow" %}</span>{% endif %}{% if t.source == 'skill' %}<span class="tsp-tag">{% translate "Unsolicited" %}</span>{% endif %}{% if t.parent %}<span class="tsp-tag">{% translate "Chained to" %} {{ t.parent.key }}</span>{% endif %}</span>
               <span class="tsp-card-meta">{{ t.author_label|default:"—" }} · {{ t.updated_at|date:"d M Y" }}</span>
             </span>
           </a>
@@ -44,7 +45,7 @@
         </article>
         {% empty %}<p class="tsp-column-empty" data-empty>{% translate "No tickets" %}</p>{% endfor %}
       </div>
-      {% if column.more %}<a class="tsp-more" href="{% url 'ticketshot:panel' %}?view=list&status={{ column.list_filter }}">{% translate "View all" %} {{ column.count }}</a>{% endif %}
+      {% if column.more %}<a class="tsp-more" href="{% url 'ticketshot:panel' %}?view=list&status={{ column.list_filter }}{% if priority %}&priority={{ priority }}{% endif %}">{% translate "View all" %} {{ column.count }}</a>{% endif %}
     </section>
     {% endfor %}
   </div>

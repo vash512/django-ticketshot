@@ -109,6 +109,8 @@ def _carried_mark(ticket, previous, mark):
 def _title(ticket):
     parts = [f"**{ticket.key}**", str(ticket.get_device_display()),
              f"`{report.code(ticket.trigger_path, 200)}`"]
+    if report.priority_label(ticket):
+        parts.insert(1, report.priority_label(ticket))
     if ticket.kind == states.Kind.RECORDING:
         parts.append(str(ticket.get_kind_display()))
     if ticket.source == states.Source.SKILL:

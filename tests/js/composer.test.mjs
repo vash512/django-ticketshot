@@ -5,7 +5,8 @@ import { test } from 'node:test';
 import { controls, fakeBrowser, load, text } from './helpers.mjs';
 
 const {
-  Composer, cardHtml, composerChoices, composerHtml, moveImageUp, rejectDefault, relationHtml, relationList,
+  Composer, cardHtml, composerChoices, composerHtml, deviceHint, missingDevices, moveImageUp, priorityValue,
+  sendsTexts, rejectDefault, relationHtml, relationList,
   rejectVisible, sentHtml, ticketNote
 } = await load('composer.js');
 const { compareHtml, initialCompareState, nextCompareState } = await load('compare.js');
@@ -101,10 +102,43 @@ test('capture notes become the ticket note when the general note is empty', () =
 
 test('submission options come from the form', () => {
   assert.deepEqual(composerChoices({ device: '', parent: '', reject: true, rejectShown: false }, 'desktop'),
-                   { logs: false, events: false, device: 'desktop', parent: '', rejectParent: false });
+                   { logs: false, events: false, device: 'desktop', priority: 2, parent: '', rejectParent: false });
   assert.deepEqual(composerChoices({ device: 'both', parent: 'TS-1', reject: true, rejectShown: true,
-                                     logs: true, events: true }, 'desktop'),
-                   { logs: true, events: true, device: 'both', parent: 'TS-1', rejectParent: true });
+                                     logs: true, events: true, priority: '4' }, 'desktop'),
+                   { logs: true, events: true, device: 'both', priority: 4, parent: 'TS-1', rejectParent: true });
+});
+
+test('priority defaults to normal and the form shows the chosen one', () => {
+  assert.deepEqual(['1', 4, '', 'x', 9, null].map(priorityValue), [1, 4, 2, 2, 2, 2]);
+  const html = composerHtml({ kind: 'note', priority: 3 }, CFG, 'desktop', '');
+  assert.match(html, /<select name="ts-priority" data-priority>/);
+  assert.match(html, /<option value="3" selected>Alta<\/option>/);
+  assert.match(composerHtml({ kind: 'note' }, CFG, 'desktop', ''), /<option value="2" selected>Normal<\/option>/);
+});
+
+test('the composer says which chosen device has no capture', () => {
+  const both = [{ device: 'desktop' }, { device: 'mobile' }];
+  assert.deepEqual(missingDevices('both', [{ device: 'desktop' }]), ['mobile']);
+  assert.deepEqual(missingDevices('mobile', [{ device: 'desktop' }]), ['mobile']);
+  assert.deepEqual(missingDevices('both', both), []);
+  // Without captures, or with one of unknown device, nothing is missing.
+  assert.deepEqual(missingDevices('both', []), []);
+  assert.deepEqual(missingDevices('both', [{ device: 'desktop' }, {}]), []);
+  assert.equal(deviceHint('both', [{ device: 'mobile' }]),
+    'Todavía no hay captura de escritorio: tómala también o elige otro dispositivo.');
+  assert.equal(deviceHint('desktop', [{ device: 'desktop' }]), '');
+  assert.match(composerHtml({ kind: 'note' }, CFG, 'desktop', ''), /<p class="ts-note" data-device-hint hidden><\/p>/);
+});
+
+test('the composer warns that text written on captures is sent', () => {
+  const written = { kind: 'note', images: [{ ops: [{ t: 'text', text: 'aquí' }] }] };
+  const covered = { kind: 'note', images: [{ ops: [{ t: 'text', text: 'aquí' }, { t: 'redact' }] }] };
+  assert.equal(sendsTexts(written), true);
+  assert.equal(sendsTexts(covered), false);
+  assert.equal(sendsTexts({ kind: 'note' }), false);
+  assert.match(sentHtml(written, CFG), /<li data-sends-texts>Lo que escribiste en las capturas, también como texto/);
+  // Hidden, not missing: refreshing after an edit shows it.
+  assert.match(sentHtml(covered, CFG), /<li data-sends-texts hidden>/);
 });
 
 test('moving an image up swaps it with the previous one', () => {
@@ -202,7 +236,8 @@ test('options and rejection are read from the form', () => {
   composer.tickets.find = () => ({ canApprove: true });
   composer.syncReject();
   assert.equal(wrap.hidden, false);
-  assert.deepEqual(composer.choices(), { logs: true, events: false, device: 'mobile', parent: 'TS-1', rejectParent: true });
+  assert.deepEqual(composer.choices(),
+                   { logs: true, events: false, device: 'mobile', priority: 2, parent: 'TS-1', rejectParent: true });
 });
 
 // ------------------------------------------------ arranque y metadatos
@@ -250,7 +285,10 @@ test('each submitted image carries metadata and marks', async () => {
   const meta = imageMeta({ role: 'step', method: 'dom', pageUrl: '/a/', pageTitle: 'A', pageToken: 't',
                            capturedAt: 'x', offsetMs: 5, ops: [{ t: 'redact' }, { t: 'pen' }] }, 'image_0');
   assert.deepEqual(meta, { field: 'image_0', role: 'step', method: 'dom', pageUrl: '/a/', pageTitle: 'A', pageToken: 't',
-                           capturedAt: 'x', offsetMs: 5, caption: '', device: '', edited: true, redactions: 1 });
+                           capturedAt: 'x', offsetMs: 5, caption: '', device: '', edited: true, redactions: 1,
+                           texts: [] });
+  const written = imageMeta({ ops: [{ t: 'text', text: 'antes' }, { t: 'redact' }, { t: 'text', text: 'aquí' }] }, 'image_2');
+  assert.deepEqual(written.texts, ['aquí']);
   const plain = imageMeta({ caption: 'nota', device: 'mobile' }, 'image_1');
   assert.deepEqual([plain.caption, plain.device, plain.edited, plain.redactions], ['nota', 'mobile', false, 0]);
 });
@@ -326,7 +364,10 @@ async function withDocument(node, fn) {
 }
 
 test('submission preview includes thumbnail and mode buttons', () => {
-  assert.match(text(sentHtml({ kind: 'note' }, CFG)), /^También se envía La URL y el título de cada captura\. La vista/);
+  // The notice about written text is there, hidden, until a capture has some.
+  assert.match(sentHtml({ kind: 'note' }, CFG), /<li data-sends-texts hidden>/);
+  assert.match(text(sentHtml({ kind: 'note' }, CFG)),
+               /^También se envía Lo que escribiste en las capturas, también como texto\. La URL y el título de cada captura\. La vista/);
   const card = cardHtml({ kind: 'note' }, { id: 'a', role: 'manual', pageUrl: '/a/' }, 0);
   assert.match(card, /<img alt="Captura 1" data-thumb="a">/);
   const html = compareHtml({ mode: 'over', index: 0, opacity: 50 }, { key: 'TS-1' }, [{ url: '/i/1/' }]);
@@ -497,4 +538,29 @@ test('opening composer renders dialog note and event listeners', async () => {
   assert.deepEqual(Object.keys(el.listeners).sort(), ['change', 'click', 'keydown']);
   assert.match(grid.innerHTML, /data-thumb="a"/);
   assert.equal(composer.bar.root.children[0], el);
+});
+
+test('an uploaded image says so and asks which device it shows', () => {
+  const upload = { id: 'u', role: 'manual', method: 'upload', device: '', ops: [] };
+  const html = cardHtml({ kind: 'note' }, upload, 0);
+  assert.match(text(html), /1 · Imagen subida/);
+  assert.match(html, /<select name="ts-image-device" data-id="u"><option value="" selected>Sin indicar<\/option>/);
+  assert.match(cardHtml({ kind: 'note' }, { ...upload, device: 'mobile' }, 0), /<option value="mobile" selected>Celular/);
+  // A capture keeps its page and has no device choice.
+  assert.doesNotMatch(cardHtml({ kind: 'note' }, { id: 'c', role: 'manual', method: 'dom', pageUrl: '/a/' }, 0),
+    /ts-image-device/);
+});
+
+test('choosing an uploaded image device saves it and refreshes the hint', () => {
+  const composer = Object.create(Composer.prototype);
+  const saved = [];
+  let hints = 0;
+  composer.draft = { images: [{ id: 'u', method: 'upload', device: '' }, { id: 'c', device: 'desktop' }] };
+  composer.drafts = { save: (draft) => saved.push(draft.images.map((img) => img.device)) };
+  composer.syncDeviceHint = () => { hints += 1; };
+  composer.onChange({ target: { name: 'ts-image-device', value: 'mobile', dataset: { id: 'u' }, matches: () => true } });
+  assert.deepEqual(saved, [['mobile', 'desktop']]);
+  assert.equal(hints, 1);
+  // Both devices are now covered: no hint for "both".
+  assert.deepEqual(missingDevices('both', composer.draft.images), []);
 });

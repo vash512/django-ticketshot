@@ -695,14 +695,14 @@ test('submission includes draft ID origin browser and selected logs', async () =
     const draft = { id: 'd-1', kind: 'note', images: [], durationMs: 1500, recordingId: 'rec-9',
                     logs: [{ type: 'console' }], events: [] };
     await withFetch(reply({ key: 'TS-7' }, 201), async (calls) => {
-      assert.deepEqual(await api.submit(draft, 'nota', { device: 'desktop', parent: 'TS-2', rejectParent: 1,
-                                                         logs: true, events: true }), { key: 'TS-7' });
+      assert.deepEqual(await api.submit(draft, 'nota', { device: 'desktop', priority: 4, parent: 'TS-2',
+                                                         rejectParent: 1, logs: true, events: true }), { key: 'TS-7' });
       const form = calls[0].init.body;
       assert.equal(calls[0].url, '/__ticketshot/api/tickets/');
       const { client, ...payload } = JSON.parse(form.get('payload'));
       assert.deepEqual(payload, { clientId: 'd-1', kind: 'note', note: 'nota', pageUrl: 'https://site.test/pos/?q=1',
                                   pageTitle: 'Caja', pageToken: 'pt', durationMs: 1500, device: 'desktop',
-                                  parent: 'TS-2', rejectParent: true, recordingId: 'rec-9', images: [] });
+                                  priority: 4, parent: 'TS-2', rejectParent: true, recordingId: 'rec-9', images: [] });
       const { sentAt, timezone, ...rest } = client;
       assert.deepEqual(rest, {
         // Previous page query keeps names but not values, as in server logs.
@@ -946,4 +946,20 @@ test('recording timer starts only once', async () => {
     recorder.stopTicker();
   }
   assert.equal(started, 1);
+});
+
+test('the upload button follows the same limits as a capture', () => {
+  const html = railHtml({ ...VIEW, canUpload: true });
+  assert.match(html, /data-act="upload"/);
+  assert.doesNotMatch(railHtml({ ...VIEW, canUpload: false }), /data-act="upload"/);
+  const full = { kind: 'note', images: [{ id: '1' }, { id: '2' }, { id: '3' }, { id: '4' }] };
+  assert.match(railHtml({ ...VIEW, canUpload: true, draft: full }), /data-act="upload" disabled/);
+});
+
+test('a draft keeps the page it was started on', async () => {
+  fakeBrowser('https://site.test/');
+  const drafts = await draftsWith(fakeStore());
+  const draft = await drafts.create('note', { pageUrl: 'https://site.test/a/', pageTitle: 'A', pageToken: 't' });
+  assert.deepEqual([draft.pageUrl, draft.pageTitle, draft.pageToken], ['https://site.test/a/', 'A', 't']);
+  assert.equal((await drafts.current()).pageUrl, 'https://site.test/a/');
 });
