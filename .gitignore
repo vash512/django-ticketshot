@@ -16,6 +16,7 @@ target/
 # Local only
 CLAUDE.md
 .claude/
+docs/local/
 *.sqlite3
 .env
 .env.*
