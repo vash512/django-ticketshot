@@ -9,7 +9,7 @@
 
 <nav class="tsp-tabs" aria-label="{% translate "Statuses" %}">
   {% for tab in tabs %}
-  <a class="tsp-tab{% if tab.active %} is-active{% endif %}" href="?view=list&status={{ tab.slug }}{% if query %}&q={{ query|urlencode }}{% endif %}{% if device %}&device={{ device|urlencode }}{% endif %}{% if priority %}&priority={{ priority }}{% endif %}"{% if tab.active %} aria-current="page"{% endif %}>
+  <a class="tsp-tab{% if tab.active %} is-active{% endif %}" href="?view=list&status={{ tab.slug }}{% if query %}&q={{ query|urlencode }}{% endif %}{% if device %}&device={{ device|urlencode }}{% endif %}{% if priority %}&priority={{ priority }}{% endif %}{% if collection %}&collection={{ collection.slug }}{% endif %}"{% if tab.active %} aria-current="page"{% endif %}>
     {{ tab.label }} <span class="tsp-count">{{ tab.count }}</span>
   </a>
   {% endfor %}
@@ -30,6 +30,7 @@
     </select>
   </label>
   {% include "ticketshot/panel/priority_filter.html" %}
+  {% include "ticketshot/panel/collection_filter.html" %}
   <button class="tsp-btn" type="submit">{% translate "Filter" %}</button>
 </form>
 
@@ -45,6 +46,7 @@
         {% if t.is_new %}<span class="tsp-new">{% translate "Updates" %}</span>{% endif %}
         {% if t.kind == "recording" %}<span class="tsp-tag">{% translate "Recorded flow" %}</span>{% endif %}
         {% if t.source == "skill" %}<span class="tsp-tag">{% translate "Unsolicited" %}</span>{% endif %}
+        {% include "ticketshot/panel/collection_chips.html" %}
       </span>
       <span class="tsp-row-note">{{ t.note|truncatechars:180 }}</span>
       <span class="tsp-row-meta">
@@ -61,9 +63,9 @@
 </ul>
 {% if page.has_other_pages %}
 <nav class="tsp-pager" aria-label="{% translate "Pages" %}">
-  {% if page.has_previous %}<a class="tsp-btn" href="?view=list&status={{ current }}&q={{ query|urlencode }}&device={{ device|urlencode }}&priority={{ priority|default_if_none:'' }}&page={{ page.previous_page_number }}">{% translate "Previous" %}</a>{% endif %}
+  {% if page.has_previous %}<a class="tsp-btn" href="?view=list&status={{ current }}&q={{ query|urlencode }}&device={{ device|urlencode }}&priority={{ priority|default_if_none:'' }}&collection={{ collection.slug|default:''|urlencode }}&page={{ page.previous_page_number }}">{% translate "Previous" %}</a>{% endif %}
   <span>{% blocktranslate with number=page.number total=page.paginator.num_pages %}Page {{ number }} of {{ total }}{% endblocktranslate %}</span>
-  {% if page.has_next %}<a class="tsp-btn" href="?view=list&status={{ current }}&q={{ query|urlencode }}&device={{ device|urlencode }}&priority={{ priority|default_if_none:'' }}&page={{ page.next_page_number }}">{% translate "Next" %}</a>{% endif %}
+  {% if page.has_next %}<a class="tsp-btn" href="?view=list&status={{ current }}&q={{ query|urlencode }}&device={{ device|urlencode }}&priority={{ priority|default_if_none:'' }}&collection={{ collection.slug|default:''|urlencode }}&page={{ page.next_page_number }}">{% translate "Next" %}</a>{% endif %}
 </nav>
 {% endif %}
 {% else %}

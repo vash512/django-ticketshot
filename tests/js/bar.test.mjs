@@ -657,6 +657,38 @@ test('bar requests open tickets for its URL and handles server failure', async (
   });
 });
 
+test('the collections menu is asked once, and only by who can choose', async () => {
+  fakeBrowser('https://site.test/');
+  const menu = [{ slug: 'sprint', name: 'Sprint', exclusive: true, collections: [{ slug: 's12', name: 'Sprint 12' }] }];
+  const endpoints = { ...ENDPOINTS, collections: '/__ticketshot/api/collections/' };
+  const api = await apiFor({ endpoints, can: { collect: true } });
+  await withFetch(reply({ types: menu }), async (calls) => {
+    assert.deepEqual(await api.collections(), menu);
+    assert.deepEqual(await api.collections(), menu);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].url, '/__ticketshot/api/collections/');
+  });
+  for (const cfg of [{ endpoints, can: { collect: false } }, { endpoints: ENDPOINTS, can: { collect: true } }]) {
+    const none = await apiFor(cfg);
+    await withFetch(reply({ types: menu }), async (calls) => {
+      assert.deepEqual(await none.collections(), []);
+      assert.equal(calls.length, 0);
+    });
+  }
+  const failing = await apiFor({ endpoints, can: { collect: true } });
+  await withFetch(reply({ error: 'x' }, 403), async () => assert.deepEqual(await failing.collections(), []));
+});
+
+test('the submission carries the chosen collections', async () => {
+  fakeBrowser('https://site.test/now/');
+  await withGlobals(BROWSER, async () => {
+    const { payloadOf } = await load('api.js');
+    const draft = { id: 'd', images: [{ pageUrl: '/a/' }] };
+    assert.deepEqual(payloadOf({}, {}, draft, 'n', { collections: ['s12', 'pagos'] }, []).collections, ['s12', 'pagos']);
+    assert.deepEqual(payloadOf({}, {}, draft, 'n', {}, []).collections, []);
+  });
+});
+
 test('actions POST with CSRF token and chain survives navigation', async () => {
   fakeBrowser('https://site.test/');
   const api = await apiFor();
@@ -702,7 +734,8 @@ test('submission includes draft ID origin browser and selected logs', async () =
       const { client, ...payload } = JSON.parse(form.get('payload'));
       assert.deepEqual(payload, { clientId: 'd-1', kind: 'note', note: 'nota', pageUrl: 'https://site.test/pos/?q=1',
                                   pageTitle: 'Caja', pageToken: 'pt', durationMs: 1500, device: 'desktop',
-                                  priority: 4, parent: 'TS-2', rejectParent: true, recordingId: 'rec-9', images: [] });
+                                  priority: 4, collections: [], parent: 'TS-2', rejectParent: true, recordingId: 'rec-9',
+                                  images: [] });
       const { sentAt, timezone, ...rest } = client;
       assert.deepEqual(rest, {
         // Previous page query keeps names but not values, as in server logs.

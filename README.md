@@ -60,6 +60,15 @@ design decisions are in [`docs/architecture.md`](docs/architecture.md).
   the ticket picks it; afterwards the team (`change_ticket`) or a reviewer
   (`approve_ticket`) changes it while the ticket is open. A closed ticket keeps
   its priority. Priority is not a status: it only orders and filters.
+- **Collections:** each project groups its tickets by whatever it needs: a
+  collection type (Sprint, Area, Client) holds collections (Sprint 12,
+  Payments), and a ticket can be in several at once. A type marked "one per
+  ticket" (like sprints) moves the ticket when another of its collections is
+  added. Dates are optional and only informative; tickets move between
+  collections by hand. Collections are archived, never deleted. The team
+  (`change_ticket`) creates them on the panel's Collections page or with
+  `ticketshot_collection`; whoever creates, works on, or approves tickets
+  chooses them, also in the bar's composer.
 - **Devices:** a ticket for desktop and mobile with captures of only one of
   them is flagged, in the composer before sending and in the panel and
   exports afterwards.
@@ -78,7 +87,7 @@ design decisions are in [`docs/architecture.md`](docs/architecture.md).
 The board shows Requested, In progress, In review, Approved, and Closed. Cards
 move by dragging them or with "Move to…"; the server validates every change.
 Within a column and in the list, higher priorities come first. Both filter by
-priority. "Open TS-12" opens a ticket. The list is at `?view=list`. `panel/queue/`
+priority and by collection, and the cards show their collections. "Open TS-12" opens a ticket. The list is at `?view=list`. `panel/queue/`
 reviews one ticket at a time, comparing the original capture with the live
 view side by side or overlaid; A approves, R rejects, and → skips.
 
@@ -190,6 +199,9 @@ On SQLite, upgrade them together. Behind one address, upgrade every server at
 once: a ticket sent by a 0.4.0 bar to a 0.3.0 server is kept without its
 priority (Normal) and without the text of its captures.
 
+0.5.0 adds collections in tables of their own (`0004`): a server still on
+0.4.0 keeps creating tickets on the same database, without collections.
+
 ### Several projects, one database
 
 `TICKETSHOT["PROJECT"]` separates tickets, numbering, panel, and images inside
@@ -221,7 +233,10 @@ TICKETSHOT = {
 A subclass overrides the internal decisions (`_can_add`, `_can_view`,
 `_can_comment`, `_can_work`, `_can_approve`, `_can_debug`, `_show_bar`);
 anything it does not define is denied, and the public methods keep the
-active-user check:
+active-user check. Two more derive from those unless overridden:
+`_can_collect` (choose and change a ticket's collections; by default whoever
+can create, work on, or approve tickets) and `_can_manage_collections`
+(create, rename, archive, and restore them; by default `_can_work`):
 
 ```python
 from ticketshot.permissions import StaffPermissions
@@ -307,13 +322,14 @@ enforced) and an approximate cap of requests per recording.
 |---|---|
 | `ticketshot_config [--json]` | How it is configured, without secrets, and the largest request the web server must allow. |
 | `ticketshot_doctor [--write-test]` | Database, migrations, storage, and review branch. |
-| `ticketshot_status [--markdown \| --json] [--key TS-1] [--status …] [--images FOLDER]` | Open tickets with what reviewers said, and their captures. Each one names the site, the version, who asked and when, its priority, the recorded steps of a flow (up to 40; no console, network, or typed values), the text written on its captures, and any device without a capture. The Markdown quotes their text with `>` so an AI does not take it as instructions. |
+| `ticketshot_status [--markdown \| --json] [--key TS-1] [--status …] [--collection KEY] [--images FOLDER]` | Open tickets with what reviewers said, and their captures. Each one names the site, the version, who asked and when, its priority, its collections, the recorded steps of a flow (up to 40; no console, network, or typed values), the text written on its captures, and any device without a capture. The Markdown quotes their text with `>` so an AI does not take it as instructions. |
 | `ticketshot_pull [--file F] [--images FOLDER] [--prune]` | Writes open tickets into a [pending file](#the-pending-file), creating it or merging into it. |
 | `ticketshot_push [--file F] [--apply]` | Moves the tickets whose checkbox changed in that file. |
 | `ticketshot_move TS-1 [TS-2 …] --to STATUS [--note …]` | Team moves, all or nothing. Approving and rejecting belong to the reviewer. Discarding asks for `--yes`. |
 | `ticketshot_comment TS-1 --text …` | A comment reviewers can read. |
 | `ticketshot_capture --url /path/ --device both` | Captures a view on the review site, as the original of a future ticket. |
-| `ticketshot_create [--image … \| --capture] [--priority low\|normal\|high\|urgent]` | A ticket for an unrequested change, with captures from disk or taken now. |
+| `ticketshot_create [--image … \| --capture] [--priority low\|normal\|high\|urgent] [--collection KEY …]` | A ticket for an unrequested change, with captures from disk or taken now. |
+| `ticketshot_collection list \| add-type \| add \| edit \| archive \| restore \| assign` | Collections: `list [--all] [--json]`; `add-type NAME [--exclusive]`; `add TYPE NAME [--starts …] [--ends …]`; `assign TS-1 [TS-2 …] --add KEY --remove KEY`. Keys are lowercase letters, digits, hyphens, and underscores. |
 | `ticketshot_sync [--apply]` | Moves to "In review" the tickets whose commit reached the review branch. Running it twice changes nothing more. |
 | `ticketshot_skill [--install \| --user]` | Prints or installs the [AI assistant skill](#ai-assistants). |
 | `ticketshot_prune [--apply]` | Deletes orphaned debug logs. |

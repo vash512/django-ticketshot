@@ -1,0 +1,92 @@
+{% extends "ticketshot/panel/base.html" %}
+{% load i18n %}
+{% block title %}{% translate "Collections" %}{% endblock %}
+{% block content %}
+{% if flash_ok %}<p class="tsp-flash is-ok" role="status">{{ flash_ok }}</p>{% endif %}
+{% if flash_error %}<p class="tsp-flash is-error" role="alert">{{ flash_error }}</p>{% endif %}
+<div class="tsp-head">
+  <h1>{% translate "Collections" %}</h1>
+  <p class="tsp-lead">{% translate "Group tickets by sprint, area, client, or anything else. Dates are only a reference: tickets move between collections by hand." %}</p>
+</div>
+
+{% for section in sections %}
+<section class="tsp-card tsp-collections" aria-labelledby="type-{{ section.type.slug }}">
+  <h2 id="type-{{ section.type.slug }}">{{ section.type.name }} <code class="tsp-muted">{{ section.type.slug }}</code>{% if section.type.exclusive %} <span class="tsp-tag">{% translate "One per ticket" %}</span>{% endif %}</h2>
+  {% if section.active %}
+  <ul class="tsp-collection-list">
+    {% for c in section.active %}
+    <li>
+      <a href="{% url 'ticketshot:panel' %}?collection={{ c.slug }}"><strong>{{ c.name }}</strong></a>
+      <code class="tsp-muted">{{ c.slug }}</code>
+      {% if c.starts_on or c.ends_on %}<span class="tsp-muted">{{ c.starts_on|date:"d M Y"|default:"…" }} – {{ c.ends_on|date:"d M Y"|default:"…" }}</span>{% endif %}
+      <span class="tsp-muted">{% blocktranslate with open=c.open_count total=c.total_count %}{{ open }} open of {{ total }}{% endblocktranslate %}</span>
+      {% if can_manage %}
+      <details class="tsp-collection-edit"><summary>{% translate "Edit" %}</summary>
+        <form method="post" class="tsp-create-row">{% csrf_token %}<input type="hidden" name="action" value="edit"><input type="hidden" name="collection" value="{{ c.slug }}">
+          <label class="tsp-field tsp-field-grow"><span>{% translate "Name" %}</span><input type="text" name="name" value="{{ c.name }}" maxlength="120" required></label>
+          <label class="tsp-field"><span>{% translate "Starts" %}</span><input type="date" name="starts_on" value="{{ c.starts_on|date:'Y-m-d' }}"></label>
+          <label class="tsp-field"><span>{% translate "Ends" %}</span><input type="date" name="ends_on" value="{{ c.ends_on|date:'Y-m-d' }}"></label>
+          <button class="tsp-btn" type="submit">{% translate "Save" %}</button>
+        </form>
+        <form method="post">{% csrf_token %}<input type="hidden" name="action" value="archive"><input type="hidden" name="collection" value="{{ c.slug }}"><button class="tsp-btn" type="submit">{% translate "Archive" %}</button></form>
+      </details>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}<p class="tsp-muted">{% translate "No active collections." %}</p>{% endif %}
+  {% if section.archived %}
+  <details><summary>{% blocktranslate count count=section.archived|length %}{{ count }} archived{% plural %}{{ count }} archived{% endblocktranslate %}</summary>
+    <ul class="tsp-collection-list">
+      {% for c in section.archived %}
+      <li><a href="{% url 'ticketshot:panel' %}?view=list&status=all&collection={{ c.slug }}">{{ c.name }}</a> <code class="tsp-muted">{{ c.slug }}</code> <span class="tsp-muted">{% blocktranslate with total=c.total_count %}{{ total }} tickets{% endblocktranslate %}</span>
+        {% if can_manage %}<form method="post" class="tsp-inline">{% csrf_token %}<input type="hidden" name="action" value="restore"><input type="hidden" name="collection" value="{{ c.slug }}"><button class="tsp-btn" type="submit">{% translate "Restore" %}</button></form>{% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+  </details>
+  {% endif %}
+  {% if can_manage %}
+  <details class="tsp-collection-edit"><summary>{% translate "Rename this type" %}</summary>
+    <form method="post" class="tsp-create-row">{% csrf_token %}<input type="hidden" name="action" value="rename_type"><input type="hidden" name="type" value="{{ section.type.slug }}">
+      <label class="tsp-field tsp-field-grow"><span>{% translate "Name" %}</span><input type="text" name="name" value="{{ section.type.name }}" maxlength="80" required></label>
+      <button class="tsp-btn" type="submit">{% translate "Save" %}</button>
+    </form>
+  </details>
+  {% endif %}
+</section>
+{% empty %}
+<p class="tsp-muted">{% translate "There are no collections yet." %}{% if not can_manage %} {% translate "The team creates them." %}{% endif %}</p>
+{% endfor %}
+
+{% if can_manage %}
+{% if sections %}
+<section class="tsp-card" aria-labelledby="h-new-collection">
+  <h2 id="h-new-collection">{% translate "New collection" %}</h2>
+  <form method="post">{% csrf_token %}<input type="hidden" name="action" value="new">
+    <div class="tsp-create-row">
+      <label class="tsp-field"><span>{% translate "Type" %}</span><select name="type">{% for section in sections %}<option value="{{ section.type.slug }}">{{ section.type.name }}</option>{% endfor %}</select></label>
+      <label class="tsp-field tsp-field-grow"><span>{% translate "Name" %}</span><input type="text" name="name" maxlength="120" required placeholder="Sprint 12"></label>
+      <label class="tsp-field"><span>{% translate "Key (optional)" %}</span><input type="text" name="slug" maxlength="40" pattern="[a-z0-9][a-z0-9_\-]*" placeholder="sprint-12"></label>
+    </div>
+    <div class="tsp-create-row">
+      <label class="tsp-field"><span>{% translate "Starts (optional)" %}</span><input type="date" name="starts_on"></label>
+      <label class="tsp-field"><span>{% translate "Ends (optional)" %}</span><input type="date" name="ends_on"></label>
+    </div>
+    <button class="tsp-btn tsp-primary" type="submit">{% translate "Create collection" %}</button>
+  </form>
+</section>
+{% endif %}
+<section class="tsp-card" aria-labelledby="h-new-type">
+  <h2 id="h-new-type">{% translate "New collection type" %}</h2>
+  <form method="post">{% csrf_token %}<input type="hidden" name="action" value="new_type">
+    <div class="tsp-create-row">
+      <label class="tsp-field tsp-field-grow"><span>{% translate "Name" %}</span><input type="text" name="name" maxlength="80" required placeholder="Sprint"></label>
+      <label class="tsp-field"><span>{% translate "Key (optional)" %}</span><input type="text" name="slug" maxlength="40" pattern="[a-z0-9][a-z0-9_\-]*" placeholder="sprint"></label>
+    </div>
+    <label class="tsp-check"><input type="checkbox" name="exclusive" value="1"> {% translate "One per ticket: adding another collection of this type takes the ticket out of the previous one (like sprints). This cannot be changed later." %}</label>
+    <button class="tsp-btn tsp-primary" type="submit">{% translate "Create type" %}</button>
+  </form>
+</section>
+{% endif %}
+{% endblock %}

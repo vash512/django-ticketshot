@@ -5,7 +5,8 @@ import { test } from 'node:test';
 import { controls, fakeBrowser, load, text } from './helpers.mjs';
 
 const {
-  Composer, cardHtml, composerChoices, composerHtml, deviceHint, missingDevices, moveImageUp, priorityValue,
+  Composer, cardHtml, collectionChoices, collectionsHtml, composerChoices, composerHtml, deviceHint, missingDevices,
+  moveImageUp, priorityValue, readCollections,
   sendsTexts, rejectDefault, relationHtml, relationList,
   rejectVisible, sentHtml, ticketNote
 } = await load('composer.js');
@@ -102,10 +103,11 @@ test('capture notes become the ticket note when the general note is empty', () =
 
 test('submission options come from the form', () => {
   assert.deepEqual(composerChoices({ device: '', parent: '', reject: true, rejectShown: false }, 'desktop'),
-                   { logs: false, events: false, device: 'desktop', priority: 2, parent: '', rejectParent: false });
+                   { logs: false, events: false, device: 'desktop', priority: 2, collections: [], parent: '', rejectParent: false });
   assert.deepEqual(composerChoices({ device: 'both', parent: 'TS-1', reject: true, rejectShown: true,
-                                     logs: true, events: true, priority: '4' }, 'desktop'),
-                   { logs: true, events: true, device: 'both', priority: 4, parent: 'TS-1', rejectParent: true });
+                                     logs: true, events: true, priority: '4', collections: ['s12'] }, 'desktop'),
+                   { logs: true, events: true, device: 'both', priority: 4, collections: ['s12'], parent: 'TS-1',
+                     rejectParent: true });
 });
 
 test('priority defaults to normal and the form shows the chosen one', () => {
@@ -114,6 +116,55 @@ test('priority defaults to normal and the form shows the chosen one', () => {
   assert.match(html, /<select name="ts-priority" data-priority>/);
   assert.match(html, /<option value="3" selected>Alta<\/option>/);
   assert.match(composerHtml({ kind: 'note' }, CFG, 'desktop', ''), /<option value="2" selected>Normal<\/option>/);
+});
+
+const MENU = [
+  { slug: 'sprint', name: 'Sprint', exclusive: true,
+    collections: [{ slug: 's12', name: 'Sprint 12' }, { slug: 's13', name: 'Sprint <13>' }] },
+  { slug: 'area', name: 'Área', exclusive: false,
+    collections: [{ slug: 'pagos', name: 'Pagos' }, { slug: 'caja', name: 'Caja' }] }
+];
+
+test('collections: a select for a type with one per ticket, boxes otherwise', () => {
+  const html = collectionsHtml(MENU, ['s13', 'caja']);
+  assert.match(html, /<legend>Colecciones<\/legend>/);
+  assert.match(html, /<span>Sprint<\/span><select data-collection><option value="">Ninguna<\/option>/);
+  assert.match(html, /<option value="s13" selected>Sprint &lt;13&gt;<\/option>/);
+  assert.doesNotMatch(html, /value="s12" selected/);
+  assert.match(html, /<input type="checkbox" data-collection value="caja" checked> Caja/);
+  assert.match(html, /<input type="checkbox" data-collection value="pagos"> Pagos/);
+  // Nothing at all when the project has no collections or the user cannot choose.
+  assert.equal(collectionsHtml([], ['s12']), '');
+  assert.equal(collectionsHtml(undefined, []), '');
+  // The dialog leaves room for the menu, which arrives later.
+  assert.match(composerHtml({ kind: 'note' }, CFG, 'desktop', ''), /<div data-collections><\/div>/);
+});
+
+test('collections: a draft keeps only what the menu still offers', () => {
+  assert.deepEqual(collectionChoices(MENU, ['s12', 'archivada', 'pagos']), ['s12', 'pagos']);
+  assert.deepEqual(collectionChoices([], ['s12']), []);
+  assert.deepEqual(collectionChoices(MENU, undefined), []);
+});
+
+test('collections: chosen keys are selected values and checked boxes', () => {
+  assert.deepEqual(readCollections([
+    { type: 'select-one', value: 's13' }, { type: 'select-one', value: '' },
+    { type: 'checkbox', value: 'pagos', checked: true }, { type: 'checkbox', value: 'caja', checked: false }
+  ]), ['s13', 'pagos']);
+  assert.deepEqual(readCollections([]), []);
+});
+
+test('collections: the menu fills the dialog and drops a stale choice', async () => {
+  const slot = { innerHTML: '' };
+  const composer = new Composer({}, { cfg: CFG, drafts: {}, api: { tickets: {}, collections: async () => MENU } },
+                                { id: 'd', kind: 'note', images: [], collections: ['s12', 'vieja'] });
+  composer.el = { querySelector: (sel) => (sel === '[data-collections]' ? slot : null) };
+  await composer.loadCollections();
+  assert.deepEqual(composer.draft.collections, ['s12']);
+  assert.match(slot.innerHTML, /value="s12" selected/);
+  // Without the endpoint (an older server) nothing happens.
+  const older = new Composer({}, { cfg: CFG, drafts: {}, api: { tickets: {} } }, { id: 'd', kind: 'note', images: [] });
+  await older.loadCollections();
 });
 
 test('the composer says which chosen device has no capture', () => {
@@ -153,7 +204,8 @@ test('moving an image up swaps it with the previous one', () => {
 
 /** Fake element whose querySelector returns the given fields. */
 function fakeEl(fields) {
-  return { querySelector: (selector) => fields[selector] || null, remove() { this.removed = true; } };
+  return { querySelector: (selector) => fields[selector] || null, querySelectorAll: (selector) => fields[selector + '*'] || [],
+           remove() { this.removed = true; } };
 }
 
 test('rejection is preselected only for the rejection chain target', () => {
@@ -173,7 +225,7 @@ test('rejection is preselected only for the rejection chain target', () => {
   // A new ticket selection updates rejection for that ticket.
   const box = { checked: true };
   composer.el = fakeEl({ '[data-reject]': box });
-  const pick = (value) => composer.onChange({ target: { name: '', value, matches: () => true } });
+  const pick = (value) => composer.onChange({ target: { name: '', value, matches: (sel) => sel === '[data-parent]' } });
   pick('TS-1');
   assert.equal(box.checked, false);
   pick('TS-9');
@@ -237,7 +289,8 @@ test('options and rejection are read from the form', () => {
   composer.syncReject();
   assert.equal(wrap.hidden, false);
   assert.deepEqual(composer.choices(),
-                   { logs: true, events: false, device: 'mobile', priority: 2, parent: 'TS-1', rejectParent: true });
+                   { logs: true, events: false, device: 'mobile', priority: 2, collections: [], parent: 'TS-1',
+                     rejectParent: true });
 });
 
 // ------------------------------------------------ arranque y metadatos
@@ -352,6 +405,7 @@ function fakeNode(fields = {}) {
   return {
     fields, listeners, className: '', innerHTML: '', children: [],
     querySelector: (selector) => fields[selector] || null,
+    querySelectorAll: (selector) => fields[selector + '*'] || [],
     addEventListener: (type, fn) => { listeners[type] = fn; },
     appendChild(child) { this.children.push(child); return child; },
     remove() { this.removed = true; }
@@ -499,6 +553,19 @@ test('composer handles chain keys changes reorder discard and refresh', async ()
   assert.equal(composer.draft, null);
   assert.deepEqual(calls.slice(-2), [['render'], ['toast', 'Borrador descartado.', undefined]]);
   globalThis.window.confirm = realConfirm;
+});
+
+test('collections: changing one saves the draft and sending carries them', async () => {
+  const fields = { '[data-collection]*': [{ type: 'select-one', value: 's13' },
+                                          { type: 'checkbox', value: 'pagos', checked: true }] };
+  const sent = [];
+  const { composer } = composerWith({ fields, submit: async (draft, note, choices) => { sent.push(choices.collections); return { key: 'TS-7' }; } });
+  const saved = [];
+  composer.drafts.save = async (draft) => saved.push([...draft.collections]);
+  composer.onChange({ target: { name: '', matches: (sel) => sel === '[data-collection]' } });
+  assert.deepEqual(saved, [['s13', 'pagos']]);
+  await composer.send({});
+  assert.deepEqual(sent, [['s13', 'pagos']]);
 });
 
 test('refresh without draft closes and send clears errors while waiting', async () => {

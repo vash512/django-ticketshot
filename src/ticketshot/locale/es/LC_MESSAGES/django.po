@@ -2115,3 +2115,290 @@ msgstr "El servidor recibe cada archivo tal cual y solo guarda una copia limpia:
 
 msgid "The form is incomplete: send it again."
 msgstr "El formulario llegó incompleto: vuelve a enviarlo."
+
+msgid " (archived)"
+msgstr " (archivada)"
+
+msgid " (one per ticket)"
+msgstr " (una por ticket)"
+
+msgid "%(name)s [%(key)s]%(dates)s: %(open)s open of %(total)s%(archived)s"
+msgstr "%(name)s [%(key)s]%(dates)s: %(open)s abiertos de %(total)s%(archived)s"
+
+msgid "%(open)s open of %(total)s"
+msgstr "%(open)s abiertos de %(total)s"
+
+msgid "%(total)s tickets"
+msgstr "%(total)s tickets"
+
+msgid "- Collections: %(names)s"
+msgstr "- Colecciones: %(names)s"
+
+msgid "A collection cannot end before it starts."
+msgstr "Una colección no puede terminar antes de empezar."
+
+msgid "A key uses lowercase letters, digits, hyphens, and underscores (up to 40)."
+msgstr "Una clave usa minúsculas, dígitos, guiones y guiones bajos (hasta 40)."
+
+msgid "A ticket can be in only one “%(type)s” collection."
+msgstr "Un ticket puede estar en una sola colección de «%(type)s»."
+
+msgid "A ticket can be in up to %(limit)s collections."
+msgstr "Un ticket puede estar en hasta %(limit)s colecciones."
+
+msgid "Archive"
+msgstr "Archivar"
+
+msgid "Archive a collection: it takes no new tickets."
+msgstr "Archiva una colección: no recibe tickets nuevos."
+
+msgid "Change the collections"
+msgstr "Cambiar las colecciones"
+
+msgid "Collection"
+msgstr "Colección"
+
+msgid "Collection the ticket starts in (its key). Repeatable."
+msgstr "Colección en la que empieza el ticket (su clave). Se puede repetir."
+
+msgid "Collection to put them in. Repeatable."
+msgstr "Colección a la que agregarlos. Se puede repetir."
+
+msgid "Collection to take them out of. Repeatable."
+msgstr "Colección de la que sacarlos. Se puede repetir."
+
+msgid "Collection type “%(name)s” created with key %(key)s."
+msgstr "Tipo de colección «%(name)s» creado con la clave %(key)s."
+
+msgid "Collection type “%(name)s” created."
+msgstr "Tipo de colección «%(name)s» creado."
+
+msgid "Collection type “%(name)s” saved."
+msgstr "Tipo de colección «%(name)s» guardado."
+
+msgid "Collection types and their collections."
+msgstr "Tipos de colección y sus colecciones."
+
+msgid "Collection “%(name)s” archived."
+msgstr "Colección «%(name)s» archivada."
+
+msgid "Collection “%(name)s” created with key %(key)s."
+msgstr "Colección «%(name)s» creada con la clave %(key)s."
+
+msgid "Collection “%(name)s” created."
+msgstr "Colección «%(name)s» creada."
+
+msgid "Collection “%(name)s” restored."
+msgstr "Colección «%(name)s» restaurada."
+
+msgid "Collection “%(name)s” saved."
+msgstr "Colección «%(name)s» guardada."
+
+msgid "Collections"
+msgstr "Colecciones"
+
+msgid "Collections (optional)"
+msgstr "Colecciones (opcional)"
+
+msgid "Collections change"
+msgstr "Cambio de colecciones"
+
+msgid "Collections must be a list of keys."
+msgstr "Las colecciones deben ser una lista de claves."
+
+msgid "Collections of %(key)s saved."
+msgstr "Colecciones de %(key)s guardadas."
+
+msgid "Create a collection of a type."
+msgstr "Crea una colección de un tipo."
+
+msgid "Create a collection type, such as Sprint or Area."
+msgstr "Crea un tipo de colección, como Sprint o Área."
+
+msgid "Create collection"
+msgstr "Crear colección"
+
+msgid "Create one"
+msgstr "Crear una"
+
+msgid "Create type"
+msgstr "Crear tipo"
+
+msgid "Empty to remove it."
+msgstr "Vacío para quitarla."
+
+msgid "End date (informative)."
+msgstr "Fecha de fin (informativa)."
+
+msgid "Ends"
+msgstr "Termina"
+
+msgid "Ends (optional)"
+msgstr "Termina (opcional)"
+
+msgid "Group tickets by sprint, area, client, or anything else. Dates are only a reference: tickets move between collections by hand."
+msgstr "Agrupa tickets por sprint, área, cliente o lo que sea. Las fechas son solo una referencia: los tickets se pasan de una colección a otra a mano."
+
+msgid "In:"
+msgstr "En:"
+
+msgid "Include archived collections."
+msgstr "Incluye las colecciones archivadas."
+
+msgid "Its key; made from the name when omitted."
+msgstr "Su clave; si se omite, se arma con el nombre."
+
+msgid "Key (optional)"
+msgstr "Clave (opcional)"
+
+msgid "Key of the collection type."
+msgstr "Clave del tipo de colección."
+
+msgid "List collections (sprints, areas…), create and archive them, and put tickets in them."
+msgstr "Lista colecciones (sprints, áreas…), las crea y archiva, y agrega tickets a ellas."
+
+msgid "Name"
+msgstr "Nombre"
+
+msgid "New collection"
+msgstr "Nueva colección"
+
+msgid "New collection type"
+msgstr "Nuevo tipo de colección"
+
+msgid "No active collections."
+msgstr "Sin colecciones activas."
+
+msgid "No collections yet: create a type with “add-type”."
+msgstr "Todavía no hay colecciones: crea un tipo con «add-type»."
+
+msgid "No collection"
+msgstr "Sin colección"
+
+msgid "One collection of this type per ticket (like sprints). Cannot change later."
+msgstr "Una colección de este tipo por ticket (como los sprints). No se puede cambiar después."
+
+msgid "One per ticket"
+msgstr "Una por ticket"
+
+msgid "One per ticket: adding another collection of this type takes the ticket out of the previous one (like sprints). This cannot be changed later."
+msgstr "Una por ticket: agregar otra colección de este tipo saca al ticket de la anterior (como los sprints). No se puede cambiar después."
+
+msgid "Only tickets in this collection (its key). Repeatable: in all of them."
+msgstr "Solo tickets de esta colección (su clave). Se puede repetir: en todas ellas."
+
+msgid "Out of:"
+msgstr "Fuera de:"
+
+msgid "Put tickets in collections or take them out."
+msgstr "Agrega tickets a colecciones o los saca."
+
+msgid "Rename a collection or change its dates; its key stays."
+msgstr "Renombra una colección o cambia sus fechas; su clave se mantiene."
+
+msgid "Rename this type"
+msgstr "Renombrar este tipo"
+
+msgid "Restore"
+msgstr "Restaurar"
+
+msgid "Restore an archived collection."
+msgstr "Restaura una colección archivada."
+
+msgid "Save collections"
+msgstr "Guardar colecciones"
+
+msgid "Say which collections with --add or --remove."
+msgstr "Indica qué colecciones con --add o --remove."
+
+msgid "Start date (informative)."
+msgstr "Fecha de inicio (informativa)."
+
+msgid "Starts"
+msgstr "Empieza"
+
+msgid "Starts (optional)"
+msgstr "Empieza (opcional)"
+
+msgid "The key “%(slug)s” is already in use."
+msgstr "La clave «%(slug)s» ya está en uso."
+
+msgid "The name is too long."
+msgstr "El nombre es demasiado largo."
+
+msgid "The team creates them."
+msgstr "Las crea el equipo."
+
+msgid "There are no collections yet."
+msgstr "Todavía no hay colecciones."
+
+msgid "There is no collection type “%(slug)s”."
+msgstr "No existe el tipo de colección «%(slug)s»."
+
+msgid "There is no collection “%(slug)s”."
+msgstr "No existe la colección «%(slug)s»."
+
+msgid "Type"
+msgstr "Tipo"
+
+msgid "Write a name."
+msgstr "Escribe un nombre."
+
+msgid "Write dates as YYYY-MM-DD."
+msgstr "Escribe las fechas como AAAA-MM-DD."
+
+msgid "Your account cannot choose collections."
+msgstr "Tu cuenta no puede elegir colecciones."
+
+msgid "Your account cannot manage collections."
+msgstr "Tu cuenta no puede administrar colecciones."
+
+msgid "added"
+msgstr "agregado"
+
+msgid "archived"
+msgstr "archivada"
+
+msgid "collection"
+msgstr "colección"
+
+msgid "collection type"
+msgstr "tipo de colección"
+
+msgid "collection types"
+msgstr "tipos de colección"
+
+msgid "collections"
+msgstr "colecciones"
+
+msgid "ends"
+msgstr "termina"
+
+msgid "name"
+msgstr "nombre"
+
+msgid "one per ticket"
+msgstr "una por ticket"
+
+msgid "order"
+msgstr "orden"
+
+msgid "starts"
+msgstr "empieza"
+
+msgid "ticket in a collection"
+msgstr "ticket en una colección"
+
+msgid "tickets in collections"
+msgstr "tickets en colecciones"
+
+msgid "type"
+msgstr "tipo"
+
+msgid "“%(name)s” is archived and takes no new tickets."
+msgstr "«%(name)s» está archivada y no recibe tickets nuevos."
+
+msgid "%(count)s archived"
+msgid_plural "%(count)s archived"
+msgstr[0] "%(count)s archivada"
+msgstr[1] "%(count)s archivadas"

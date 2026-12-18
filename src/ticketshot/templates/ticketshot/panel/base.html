@@ -16,6 +16,7 @@
       <a href="{% url 'ticketshot:panel' %}"{% if request.resolver_match.url_name == 'panel' and request.GET.view != 'list' %} aria-current="page"{% endif %}>{% translate "Board" %}</a>
       <a href="{% url 'ticketshot:panel' %}?view=list"{% if request.GET.view == 'list' %} aria-current="page"{% endif %}>{% translate "List" %}</a>
       <a href="{% url 'ticketshot:panel_queue' %}"{% if request.resolver_match.url_name == 'panel_queue' %} aria-current="page"{% endif %}>{% translate "Review queue" %} (<span data-review-count>{{ review_count }}</span>)</a>
+      <a href="{% url 'ticketshot:panel_collections' %}"{% if request.resolver_match.url_name == 'panel_collections' %} aria-current="page"{% endif %}>{% translate "Collections" %}</a>
     </nav>
     {% if review_branch %}<span class="tsp-chip" title="{% translate 'Review branch' %}">{% translate "Branch" %} {{ review_branch }}</span>{% endif %}
     <span class="tsp-grow"></span>

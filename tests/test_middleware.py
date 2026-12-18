@@ -56,7 +56,8 @@ class InjectionTests(TicketShotTestCase):
         self.assertEqual(cfg["recordingCookie"], "ticketshot_rec")
         self.assertEqual(cfg["deviceBreakpoint"], 768)
         self.assertEqual(cfg["can"], {"add": True, "view": False, "comment": True, "work": False,
-                                      "approve": False, "debug": False})
+                                      "approve": False, "debug": False,
+                                      "collect": True, "manageCollections": False})
         self.assertTrue(cfg["csrf"])
 
     def test_reviewer_flags(self):

@@ -11,7 +11,8 @@ from django.utils.translation import gettext as _
 from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 
-from . import anonymize, conf, imaging, pagecontext, permissions, queries, states, urltemplate, users, workflow
+from . import (anonymize, conf, grouping, imaging, pagecontext, permissions, queries, states, urltemplate,
+               users, workflow)
 from .debuglog import VALID_ID
 from .intake import NewImage, NewTicket
 
@@ -73,6 +74,24 @@ def priority(value):
     return value if value in states.Priority.values else states.Priority.NORMAL
 
 
+def collections(values, user=None):
+    """The collections a new ticket starts in, from their keys.
+
+    `user` is whoever creates it from the bar or the panel; a command
+    passes none, because it already writes as the team.
+    """
+    if values in (None, "", []):
+        return ()
+    if not isinstance(values, (list, tuple)):
+        raise ValidationError(_("Collections must be a list of keys."))
+    if user is not None and not permissions.can_collect(user):
+        raise ValidationError(_("Your account cannot choose collections."))
+    chosen = grouping.resolve(values)
+    grouping.check_exclusive(chosen)
+    grouping.check_open(chosen)
+    return tuple(chosen)
+
+
 def note(value):
     return workflow.clean_text(value, required=True, missing=_("Describe what you want to change and where."))
 
@@ -110,10 +129,11 @@ def _hashed_image(image, texts):
     return {"sha256": image.clean.sha256, **fields}
 
 
-def submission_hash(fields, images, parent_key, reject_parent, *, texts=True):
+def submission_hash(fields, images, parent_key, reject_parent, *, texts=True, chosen=()):
     """Fingerprint identical draft content identically across retries.
 
     With `texts=False` it is the fingerprint 0.3.0 gave the same draft.
+    `chosen` collections count only when there are some, like priority.
     """
     canonical = {
         "fields": _hashed_fields(fields),
@@ -121,6 +141,8 @@ def submission_hash(fields, images, parent_key, reject_parent, *, texts=True):
         "reject": reject_parent,
         "images": [_hashed_image(i, texts) for i in images],
     }
+    if chosen:
+        canonical["collections"] = sorted(c.slug for c in chosen)
     raw = json.dumps(canonical, sort_keys=True, ensure_ascii=False, default=str)
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
@@ -403,11 +425,15 @@ def from_bar(request, payload, files):
     }
     reject = bool(payload.get("rejectParent")) and parent_ticket is not None \
         and permissions.can_approve(request.user)
-    fields["submission_hash"] = submission_hash(fields, images, payload.get("parent"), reject)
+    chosen = collections(payload.get("collections"), request.user)
+    fields["submission_hash"] = submission_hash(fields, images, payload.get("parent"), reject,
+                                                chosen=chosen)
     # A draft 0.3.0 stored, retried now with its texts, is still the same.
-    older = submission_hash(fields, images, payload.get("parent"), reject, texts=False)
+    older = submission_hash(fields, images, payload.get("parent"), reject, texts=False,
+                            chosen=chosen)
     return NewTicket(fields, images, parent=parent_ticket, reject_parent=reject,
-                     older_hash=older if older != fields["submission_hash"] else "")
+                     older_hash=older if older != fields["submission_hash"] else "",
+                     collections=chosen)
 
 
 # skill
@@ -438,9 +464,11 @@ def _skill_images(images, url):
 
 def from_files(*, note_text, url, images, device, actor, implementation="", parent_key="",
                template="", tags=None, status=states.Status.IN_PROGRESS, base_url="",
-               revision=None, app_version="", priority_level=states.Priority.NORMAL):
+               revision=None, app_version="", priority_level=states.Priority.NORMAL,
+               collection_keys=()):
     """Create a NewTicket from an unsolicited change and disk captures."""
     note_text = note(note_text)
+    chosen = collections(list(collection_keys))
     if priority_level not in states.Priority.values:
         raise ValidationError(_("Priority must be low, normal, high, or urgent."))
     _check_skill_args(device, status, images)
@@ -471,7 +499,7 @@ def from_files(*, note_text, url, images, device, actor, implementation="", pare
         "implementation_note": text(implementation, conf.current().max_note_length),
         "storage_mode": conf.current().storage,
     }
-    return NewTicket(fields, _skill_images(images, url), parent=parent_ticket)
+    return NewTicket(fields, _skill_images(images, url), parent=parent_ticket, collections=chosen)
 
 
 # ------------------------------------------------------------------ panel
@@ -579,5 +607,6 @@ def from_panel(request, data, files):
         "storage_mode": conf.current().storage,
         **_author_fields(request),
     }
-    fields["submission_hash"] = submission_hash(fields, images, "", False)
-    return NewTicket(fields, images)
+    chosen = collections([key for key in data.getlist("collections") if key], request.user)
+    fields["submission_hash"] = submission_hash(fields, images, "", False, chosen=chosen)
+    return NewTicket(fields, images, collections=chosen)

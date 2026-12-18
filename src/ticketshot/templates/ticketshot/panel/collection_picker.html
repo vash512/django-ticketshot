@@ -1,0 +1,5 @@
+{% load i18n %}{% for picker in pickers %}{% if picker.type.exclusive %}
+<label class="tsp-field"><span>{{ picker.type.name }}</span><select name="collections"><option value="">{% translate "No collection" %}</option>{% for c in picker.options %}<option value="{{ c.slug }}"{% if c.slug in picker.chosen %} selected{% endif %}>{{ c.name }}{% if c.archived %} ({% translate "archived" %}){% endif %}</option>{% endfor %}</select></label>
+{% else %}
+<fieldset class="tsp-collection-set"><legend>{{ picker.type.name }}</legend>{% for c in picker.options %}<label class="tsp-check"><input type="checkbox" name="collections" value="{{ c.slug }}"{% if c.slug in picker.chosen %} checked{% endif %}>{{ c.name }}{% if c.archived %} ({% translate "archived" %}){% endif %}</label>{% endfor %}</fieldset>
+{% endif %}{% endfor %}

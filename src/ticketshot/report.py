@@ -195,6 +195,20 @@ def _steps(ticket):
     return out
 
 
+def _collections(ticket):
+    """Each collection with its key, which commands take."""
+    found = list(ticket.collections.all())
+    if not found:
+        return []
+    names = ", ".join(f"{one_line(c.name, 120)} (`{code(c.slug, 40)}`)" for c in found)
+    return [_("- Collections: %(names)s") % {"names": names}]
+
+
+def collections_label(ticket):
+    """The names of a ticket's collections, for a title line."""
+    return ", ".join(one_line(c.name, 120) for c in ticket.collections.all())
+
+
 def details(ticket, files=()):
     """Bullet list describing a ticket, without the conversation.
 
@@ -206,6 +220,7 @@ def details(ticket, files=()):
         out.append(_("- View: `%(view)s`") % {"view": code(ticket.view_name)})
     if ticket.parent_id:
         out.append(_("- Chained to %(key)s") % {"key": ticket.parent.key})
+    out += _collections(ticket)
     out += _origin(ticket)
     out.append(_("- Original captures: %(count)s") % {"count": len(ticket.images.all())})
     out += [f"  - `{code(path)}`" for path in files]
@@ -236,7 +251,7 @@ def priority_label(ticket):
 
 def markdown(ticket, files=()):
     parts = [ticket.key, str(ticket.get_status_display()), str(ticket.get_device_display()),
-             priority_label(ticket)]
+             priority_label(ticket), collections_label(ticket)]
     head = "## " + " · ".join(part for part in parts if part)
     return [head, *details(ticket, files), *conversation(ticket), ""]
 
@@ -250,6 +265,7 @@ def as_json(ticket, files=()):
     return {
         "key": ticket.key, "status": ticket.status, "device": ticket.device, "kind": ticket.kind,
         "priority": states.Priority(ticket.priority).name.lower(),
+        "collections": [{"key": c.slug, "name": c.name, "type": c.type.slug} for c in ticket.collections.all()],
         "source": ticket.source, "url": ticket.trigger_path, "template": ticket.url_template,
         "tags": ticket.url_tags, "view": ticket.view_name, "note": ticket.note,
         "implementation": ticket.implementation_note,

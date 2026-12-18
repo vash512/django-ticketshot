@@ -219,6 +219,8 @@ const spanish = {
   "<li>The URL and title of each capture.</li>": "<li>La URL y el título de cada captura.</li>",
   "What you wrote on the captures, also as text.": "Lo que escribiste en las capturas, también como texto.",
   "<label class=\"ts-field\"><span>How soon does it matter?</span>": "<label class=\"ts-field\"><span>¿Qué tan pronto importa?</span>",
+  "<fieldset class=\"ts-fieldset\"><legend>Collections</legend>": "<fieldset class=\"ts-fieldset\"><legend>Colecciones</legend>",
+  "<option value=\"\">None</option>": "<option value=\"\">Ninguna</option>",
   "Low": "Baja",
   "Normal": "Normal",
   "High": "Alta",

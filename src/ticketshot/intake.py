@@ -31,6 +31,8 @@ class NewTicket:
     reject_parent: bool = False
     # The fingerprint without capture texts, for a ticket stored before them.
     older_hash: str = ""
+    # Validated collections the ticket starts in.
+    collections: tuple = ()
 
 
 class DuplicateSubmission(ValidationError):
@@ -86,9 +88,12 @@ def _store(new, actor):
             ticket.save(using=alias)
             for position, image in enumerate(new.images):
                 _save_image(ticket, position, image, saved)
+            data = {"source": ticket.source, "parent": new.parent.key if new.parent else ""}
+            if new.collections:
+                workflow.start_collections(ticket, new.collections)
+                data["collections"] = [c.as_event() for c in new.collections]
             workflow.add_event(ticket, states.EventKind.CREATED, actor, to_status=ticket.status,
-                               data={"source": ticket.source,
-                                     "parent": new.parent.key if new.parent else ""})
+                               data=data)
             if new.parent is not None:
                 _link_parent(new.parent, ticket, actor, new.reject_parent)
             _claim_debug_records(ticket)

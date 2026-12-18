@@ -7,7 +7,7 @@ import { actionForMove, archiveHref, archivedFilter, insertionIndex, BoardContro
   pointerCanStart, pointerMatches, queueErrorText, queueShortcut, requestBody,
   restoredControl, restoreNoteOpener, reviewActionsEnabled,
   sameRestoredControl, scrollStep, send, shouldReopenMenu, targetsForCard
-} from '../../src/ticketshot/static/ticketshot/bar-0.4.0/board.js';
+} from '../../src/ticketshot/static/ticketshot/bar-0.5.0/board.js';
 
 function pointerBoard() {
   const captured = [];
@@ -466,6 +466,9 @@ test('the View all link keeps the priority filter the server applied', () => {
   assert.equal(archiveHref('approved', '4'), '?view=list&status=approved&priority=4');
   assert.equal(archiveHref('discarded', ''), '?view=list&status=discarded');
   assert.equal(archiveHref('discarded', undefined), '?view=list&status=discarded');
+  // The collection filter survives too.
+  assert.equal(archiveHref('approved', '', 'sprint-12'), '?view=list&status=approved&collection=sprint-12');
+  assert.equal(archiveHref('approved', '3', 'a b'), '?view=list&status=approved&priority=3&collection=a%20b');
 });
 
 test('a move reloads when another tab changed the priority, and orders otherwise', () => {

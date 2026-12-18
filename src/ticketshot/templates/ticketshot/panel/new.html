@@ -16,6 +16,12 @@
     <label class="tsp-field tsp-field-grow"><span>{% translate "Which device is this for?" %}</span><select name="device">{% for value, label in devices %}<option value="{{ value }}"{% if value == device %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
     <label class="tsp-field tsp-field-grow"><span>{% translate "How soon it matters" %}</span><select name="priority">{% for value, label in priorities %}<option value="{{ value }}"{% if value|stringformat:'s' == priority %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
   </div>
+  {% if pickers %}
+  <fieldset class="tsp-create-collections">
+    <legend>{% translate "Collections (optional)" %}</legend>
+    {% include "ticketshot/panel/collection_picker.html" %}
+  </fieldset>
+  {% endif %}
   <fieldset class="tsp-create-images">
     <legend>{% translate "Images (optional)" %}</legend>
     <label class="tsp-field"><span>{% translate "Desktop images" %}</span><input type="file" name="images_desktop" accept="image/png,image/jpeg,image/webp" multiple></label>

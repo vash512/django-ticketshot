@@ -69,6 +69,8 @@ class Command(TicketShotCommand):
                             help=_("Initial status (defaults to In progress)."))
         parser.add_argument("--priority", default="normal", choices=list(PRIORITIES),
                             help=_("How soon the change matters (defaults to normal)."))
+        parser.add_argument("--collection", action="append", default=[], metavar="KEY",
+                            help=_("Collection the ticket starts in (its key). Repeatable."))
         parser.add_argument("--yes", action="store_true", help=_("Confirm writing to the shared database."))
         parser.add_argument("--dry-run", action="store_true", help=_("Validate without writing."))
         parser.add_argument("--json", action="store_true", help=_("JSON output."))
@@ -77,6 +79,7 @@ class Command(TicketShotCommand):
         """Take the captures only when the ticket can be created."""
         submission.note(text_value(options, "note"))
         submission.parent(options["parent"])
+        submission.collections(options["collection"])
         if not options["dry_run"]:
             check_yes(options["yes"], info)
         request, taken = take(options, options["capture_out"])
@@ -97,7 +100,7 @@ class Command(TicketShotCommand):
             parent_key=options["parent"], template=options["template"],
             tags=urltemplate.parse_tags(parse_tag_args(options["tag"])), status=options["status"],
             base_url=base_url, revision=revision,
-            priority_level=PRIORITIES[options["priority"]])
+            priority_level=PRIORITIES[options["priority"]], collection_keys=options["collection"])
         return new, raws
 
     def handle(self, *args, **options):

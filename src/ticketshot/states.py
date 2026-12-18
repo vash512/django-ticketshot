@@ -62,6 +62,7 @@ class EventKind(models.TextChoices):
     COMMIT = "commit", _lazy("Linked commit")
     TEMPLATE = "template", _lazy("Reproducible URL")
     PRIORITY = "priority", _lazy("Priority change")
+    COLLECTIONS = "collect", _lazy("Collections change")
 
 
 class Action(models.TextChoices):
@@ -73,6 +74,7 @@ class Action(models.TextChoices):
     REJECT = "reject", _lazy("Still not working")
     TEMPLATE = "template", _lazy("Edit the reproducible URL")
     PRIORITY = "priority", _lazy("Change the priority")
+    COLLECT = "collect", _lazy("Change the collections")
 
 
 # Images belong to one device; tickets may cover both.
@@ -108,6 +110,8 @@ PERMISSION = {
     Action.REJECT: ("approve",),
     # The team triages; the reviewer says what matters most to them.
     Action.PRIORITY: ("work", "approve"),
+    # Who that is lives in the permissions class (`_can_collect`).
+    Action.COLLECT: ("collect",),
 }
 
 # History event produced by each status transition.

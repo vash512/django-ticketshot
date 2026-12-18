@@ -11,7 +11,8 @@ from django.urls import reverse
 from django.utils.translation import gettext as _
 from django.views.decorators.http import require_GET, require_POST
 
-from . import anonymize, conf, intake, permissions, queries, states, submission, storage, users, workflow
+from . import (anonymize, conf, grouping, intake, permissions, queries, states, submission, storage, users,
+               workflow)
 from .models import TicketImage
 
 A = states.Action
@@ -122,6 +123,15 @@ def tickets_open(request):
     })
 
 
+@require_GET
+def collections_menu(request):
+    """The collections a new ticket can start in; the bar asks when it composes."""
+    require_enabled()
+    if not permissions.can_collect(request.user):
+        return JsonResponse({"error": _("Permission denied.")}, status=403)
+    return JsonResponse({"types": grouping.menu_json()})
+
+
 # ----------------------------------------------------------------- actions
 
 def _comment(ticket, actor, post):
@@ -158,8 +168,15 @@ def _priority(ticket, actor, post):
         "key": ticket.key, "priority": ticket.get_priority_display()}
 
 
+def _collect(ticket, actor, post):
+    """The ticket ends in exactly the collections sent."""
+    chosen = grouping.resolve([key for key in post.getlist("collections") if key])
+    workflow.set_collections(ticket, actor, exactly=chosen)
+    return _("Collections of %(key)s saved.") % {"key": ticket.key}
+
+
 HANDLERS = {A.COMMENT: _comment, A.APPROVE: _approve, A.REJECT: _reject,
-            A.MOVE: _move, A.TEMPLATE: _template, A.PRIORITY: _priority}
+            A.MOVE: _move, A.TEMPLATE: _template, A.PRIORITY: _priority, A.COLLECT: _collect}
 
 
 @require_POST

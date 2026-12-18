@@ -132,6 +132,7 @@ export function payloadOf(cfg, client, draft, note, options, images) {
     durationMs: draft.durationMs,
     device: options.device,
     priority: options.priority || 2,
+    collections: options.collections || [],
     parent: options.parent || '',
     rejectParent: !!options.rejectParent,
     recordingId: draft.recordingId || '',
@@ -177,9 +178,22 @@ function clearRecordingCookie(cfg) {
   document.cookie = cfg.recordingCookie + '=; path=/; max-age=0' + cookieTail();
 }
 
+/** The collections a ticket can start in, or none when the user cannot choose. */
+export function loadCollections(cfg) {
+  const url = cfg.endpoints && cfg.endpoints.collections;
+  if (!url || !(cfg.can && cfg.can.collect)) return Promise.resolve([]);
+  return fetch(url, { credentials: 'same-origin', headers: { 'X-Requested-With': HEADER } })
+    .then(function (r) { return r.ok ? r.json() : { types: [] }; })
+    .then(function (data) { return data.types || []; })
+    .catch(function () { return []; });
+}
+
 export function createApi(cfg, drafts, mask) {
+  let menu = null;
   return {
     tickets: new Tickets(cfg),
+    // Asked once per page, when the first composer opens.
+    collections: function () { return menu || (menu = loadCollections(cfg)); },
     submit: function (draft, note, options) { return submitDraft(cfg, drafts, mask, draft, note, options); },
     recordingCookie: {
       set: function (id) { setRecordingCookie(cfg, id); },

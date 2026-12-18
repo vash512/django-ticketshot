@@ -2,7 +2,7 @@
 from django.core.management.base import CommandError
 from django.utils.translation import gettext as _, gettext_lazy as _lazy
 
-from ... import exports, keys, report, states
+from ... import exports, grouping, keys, report, states
 from ...workflow import tickets
 from ..arguments import dumps
 from ..base import TicketShotCommand
@@ -21,8 +21,9 @@ def _said(event):
 
 
 def as_text(ticket, files=()):
-    out = [f"{ticket.key} · {ticket.get_status_display()} · {ticket.get_device_display()} · "
-           f"{ticket.trigger_path}", f"    {first_line(ticket.note)}"]
+    head = [ticket.key, str(ticket.get_status_display()), str(ticket.get_device_display()),
+            report.collections_label(ticket), ticket.trigger_path]
+    out = [" · ".join(part for part in head if part), f"    {first_line(ticket.note)}"]
     out += [f"    {e.get_kind_display()} ({e.actor_label}): {_said(e)}"
             for e in report.thread(ticket)]
     # Reviewer text must not drive the terminal that shows it, nor rewrite a
@@ -41,11 +42,18 @@ class Command(TicketShotCommand):
         parser.add_argument("--key", default="", help=_("Only this ticket."))
         parser.add_argument("--status", action="append", default=[], choices=list(S.values),
                             help=_("Only these statuses. Repeatable."))
+        parser.add_argument("--collection", action="append", default=[], metavar="KEY",
+                            help=_("Only tickets in this collection (its key). Repeatable: in all of them."))
         parser.add_argument("--images", default="", metavar="FOLDER",
                             help=_("Download the captures there and list them."))
 
     def _tickets(self, options):
-        rows = tickets().select_related("parent").prefetch_related("history", "images")
+        rows = tickets().select_related("parent").prefetch_related("history", "images", "collections__type")
+        for slug in options["collection"]:
+            found = grouping.find(slug)
+            if found is None:
+                raise CommandError(_("There is no collection “%(slug)s”.") % {"slug": slug})
+            rows = rows.filter(memberships__collection=found)
         if options["key"]:
             number = keys.parse(options["key"])
             rows = rows.filter(number=number) if number is not None else rows.none()

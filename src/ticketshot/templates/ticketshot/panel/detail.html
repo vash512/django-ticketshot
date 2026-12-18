@@ -15,6 +15,7 @@
     <span class="tsp-tag">{{ ticket.get_device_display }}</span>
     {% for notice in missing_devices %}<span class="tsp-tag is-warn">{{ notice }}</span>{% endfor %}
     <span class="tsp-tag">{{ ticket.get_source_display }}</span>
+    {% for c in in_collections %}<a class="tsp-tag tsp-collection" href="{% url 'ticketshot:panel' %}?collection={{ c.slug }}" title="{{ c.type.name }}">{{ c.name }}</a>{% endfor %}
   </p>
 </div>
 
@@ -109,6 +110,8 @@
           {% if e.data.chained %}<p class="tsp-muted">{% translate "With a new capture from" %} <a href="{% url 'ticketshot:panel_detail' e.data.chained %}">{{ e.data.chained }}</a></p>{% endif %}
           {% if e.data.template %}<p class="tsp-muted tsp-break">URL replicable: {{ e.data.template }}</p>{% endif %}
           {% if e.kind == "priority" %}<p class="tsp-muted">{{ e.priority_change }}</p>{% endif %}
+          {% if e.collections_added %}<p class="tsp-muted">{% translate "In:" %} {{ e.collections_added }}</p>{% endif %}
+          {% if e.collections_removed %}<p class="tsp-muted">{% translate "Out of:" %} {{ e.collections_removed }}</p>{% endif %}
         </li>
         {% endfor %}
       </ol>
@@ -166,6 +169,21 @@
         <label class="tsp-field"><span>{% translate "How soon it matters" %}</span><select name="priority">{% for value, label in priorities %}<option value="{{ value }}"{% if value == ticket.priority %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
         <button class="tsp-btn tsp-block" type="submit">{% translate "Save priority" %}</button>
       </form>
+    </section>
+    {% endif %}
+
+    {% if can_collect %}
+    <section class="tsp-card" aria-labelledby="h-collections">
+      <h2 id="h-collections">{% translate "Collections" %}</h2>
+      {% if pickers %}
+      <form method="post" action="{% url 'ticketshot:ticket_action' ticket.key %}">
+        {% csrf_token %}<input type="hidden" name="action" value="collect">
+        {% include "ticketshot/panel/collection_picker.html" %}
+        <button class="tsp-btn tsp-block" type="submit">{% translate "Save collections" %}</button>
+      </form>
+      {% else %}
+      <p class="tsp-muted">{% translate "There are no collections yet." %}{% if can.manageCollections %} <a href="{% url 'ticketshot:panel_collections' %}">{% translate "Create one" %}</a>{% endif %}</p>
+      {% endif %}
     </section>
     {% endif %}
 

@@ -81,6 +81,7 @@ def client_config(request, page_token):
         "endpoints": {
             "create": _url("ticketshot:ticket_create"),
             "open": _url("ticketshot:tickets_open"),
+            "collections": _url("ticketshot:collections_menu"),
             "action": _template_url("ticketshot:ticket_action"),
             "panel": _url("ticketshot:panel"),
             "detail": _template_url("ticketshot:panel_detail"),

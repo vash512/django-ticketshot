@@ -87,6 +87,17 @@
 .tsp-tag.is-warn, .tsp-tag.p-urgent { background: var(--tsp-requested-bg); color: var(--tsp-requested-ink); border-color: transparent; font-weight: 600; }
 .tsp-tag.p-high { background: var(--tsp-review-bg); color: var(--tsp-review-ink); border-color: transparent; font-weight: 600; }
 .tsp-chips { margin: 6px 0 0; display: flex; gap: 6px; flex-wrap: wrap; }
+/* Collections: outlined in the accent, so they read apart from status and priority. */
+.tsp-tag.tsp-collection { color: var(--tsp-progress-ink); border-color: var(--tsp-progress-ink); text-decoration: none; }
+.tsp-collection-set { border: 0; padding: 0; margin: 0 0 10px; display: flex; flex-wrap: wrap; gap: 0 14px; }
+.tsp-collection-set legend { font-size: 13px; color: var(--tsp-muted); padding: 0; }
+.tsp-create-collections { border: 1px dashed var(--tsp-line); border-radius: var(--tsp-radius-sm); padding: 10px 12px; margin: 0 0 14px; }
+.tsp-create-collections legend { padding: 0 4px; font-size: 13px; color: var(--tsp-ink); }
+.tsp-collection-list { list-style: none; padding: 0; margin: 0 0 10px; }
+.tsp-collection-list li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding: 8px 0; border-bottom: 1px solid var(--tsp-line); }
+.tsp-collection-edit { flex-basis: 100%; }
+.tsp-collection-edit summary { cursor: pointer; color: var(--tsp-accent); }
+.tsp-inline { display: inline; }
 
 /* Tabs and filters */
 .tsp-tabs { display: flex; gap: 4px; overflow-x: auto; border-bottom: 1px solid var(--tsp-line); margin-bottom: 12px; }

@@ -5,8 +5,8 @@ from django.db import transaction
 from django.db.models import Max
 from django.utils import timezone
 
-from . import conf, keys, states, urltemplate
-from .models import Counter, Ticket, TicketEvent
+from . import conf, grouping, keys, states, urltemplate
+from .models import Counter, Ticket, TicketCollection, TicketEvent
 
 S = states.Status
 A = states.Action
@@ -157,6 +157,58 @@ def set_priority(ticket, actor, *, priority):
             row.save(using=conf.database(), update_fields=["priority", "updated_at"])
             add_event(row, states.EventKind.PRIORITY, actor,
                       data={"from": int(previous), "to": int(priority)})
+    return _refresh(ticket, row)
+
+
+def start_collections(ticket, chosen):
+    """A new ticket's collections; its `created` event names them."""
+    grouping.check_exclusive(chosen)
+    grouping.check_open(chosen)
+    TicketCollection.objects.using(conf.database()).bulk_create(
+        [TicketCollection(ticket=ticket, collection=collection) for collection in chosen])
+
+
+def _collections_after(current, add, remove):
+    """Current collections, minus `remove`, plus `add`; exclusive types move."""
+    grouping.check_exclusive(add)
+    gone = {c.pk for c in remove}
+    target = {pk: c for pk, c in current.items() if pk not in gone}
+    for collection in add:
+        if collection.type.exclusive:
+            target = {pk: c for pk, c in target.items() if c.type_id != collection.type_id}
+        target[collection.pk] = collection
+    return target
+
+
+def set_collections(ticket, actor, *, add=(), remove=(), exactly=None):
+    """Put a ticket in collections and take it out, in one history event.
+
+    With `exactly`, the ticket ends in those and no others. Adding a
+    collection of an exclusive type takes the ticket out of that type's
+    other one. Archived collections take no new tickets; whatever the
+    status, a ticket may change collections.
+    """
+    alias = conf.database()
+    with transaction.atomic(using=alias):
+        row = _locked(ticket)
+        current = {m.collection_id: m.collection for m in
+                   row.memberships.using(alias).select_related("collection__type")}
+        if exactly is not None:
+            grouping.check_exclusive(exactly)
+            target = {c.pk: c for c in exactly}
+        else:
+            target = _collections_after(current, add, remove)
+        added = [c for pk, c in target.items() if pk not in current]
+        removed = [c for pk, c in current.items() if pk not in target]
+        grouping.check_open(added)
+        if added or removed:
+            row.memberships.using(alias).filter(collection__in=[c.pk for c in removed]).delete()
+            TicketCollection.objects.using(alias).bulk_create(
+                [TicketCollection(ticket=row, collection=c) for c in added])
+            row.save(using=alias, update_fields=["updated_at"])
+            add_event(row, states.EventKind.COLLECTIONS, actor,
+                      data={"added": [c.as_event() for c in added],
+                            "removed": [c.as_event() for c in removed]})
     return _refresh(ticket, row)
 
 

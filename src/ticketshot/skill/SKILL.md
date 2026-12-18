@@ -67,6 +67,24 @@ python manage.py ticketshot_status --key TS-12 --markdown --images .ticketshot/t
 Open the image files: they show the view before the change, often annotated by
 the reviewer.
 
+## Collections (sprints, areas, clients)
+
+Tickets may be grouped in collections the project defines; a ticket can be in
+several. Each collection has a key (`sprint-12`) and a type (`sprint`); a type
+marked "one per ticket" moves the ticket when another of its collections is
+added.
+
+```bash
+python manage.py ticketshot_collection list --json
+python manage.py ticketshot_status --collection sprint-12 --markdown
+python manage.py ticketshot_collection assign TS-4 TS-7 --add sprint-13 --remove pagos --dry-run
+```
+
+Only the tickets of one collection: `ticketshot_status --collection KEY`
+(repeat it for tickets in all of them). Create types or collections
+(`add-type`, `add`), archive them, or change a ticket's collections only when
+the user asks; nothing moves tickets between sprints by date.
+
 ## Mark and move while working
 
 In the pending file, set the ticket's checkbox: `[/]` working on it, `[x]` ready
@@ -140,6 +158,8 @@ the user: never pass the new version off as the original.
    - `--parent TS-3` chains it to an earlier ticket.
    - `--priority high` (or `low`, `urgent`) only when the user says how soon
      it matters; the default is normal.
+   - `--collection sprint-12` (repeatable) when the user names a sprint or
+     another collection; `ticketshot_collection list` shows the keys.
    - It starts "In progress"; reviewers decide once it is "In review".
 
 3. Mention the new key in the commit so `sync` moves it. A commit made before

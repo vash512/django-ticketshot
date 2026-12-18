@@ -127,6 +127,52 @@ function priorityHtml(priority) {
     }).join('') + '</select></label>';
 }
 
+/** Keys the draft keeps that the menu still offers; archived ones drop out. */
+export function collectionChoices(types, chosen) {
+  const offered = new Set();
+  (types || []).forEach(function (type) {
+    (type.collections || []).forEach(function (c) { offered.add(c.slug); });
+  });
+  return (chosen || []).filter(function (slug) { return offered.has(slug); });
+}
+
+function collectionSelect(type, picked) {
+  return '<label class="ts-field"><span>' + esc(type.name) + '</span><select data-collection>' +
+    t('<option value="">None</option>') +
+    type.collections.map(function (c) {
+      return '<option value="' + esc(c.slug) + '"' + (picked.has(c.slug) ? ' selected' : '') + '>' + esc(c.name) + '</option>';
+    }).join('') + '</select></label>';
+}
+
+function collectionBoxes(type, picked) {
+  return '<div class="ts-collection-set" role="group" aria-label="' + esc(type.name) + '">' +
+    '<span class="ts-collection-type">' + esc(type.name) + '</span>' +
+    type.collections.map(function (c) {
+      return '<label class="ts-check"><input type="checkbox" data-collection value="' + esc(c.slug) + '"' +
+        (picked.has(c.slug) ? ' checked' : '') + '> ' + esc(c.name) + '</label>';
+    }).join('') + '</div>';
+}
+
+/**
+ * The project's collections: a select for a type that allows one per
+ * ticket, checkboxes otherwise; nothing when the project has none.
+ */
+export function collectionsHtml(types, chosen) {
+  if (!types || !types.length) return '';
+  const picked = new Set(chosen || []);
+  return t('<fieldset class="ts-fieldset"><legend>Collections</legend>') +
+    types.map(function (type) {
+      return type.exclusive ? collectionSelect(type, picked) : collectionBoxes(type, picked);
+    }).join('') + '</fieldset>';
+}
+
+/** Chosen keys: each select's value and every checked box. */
+export function readCollections(fields) {
+  return Array.from(fields).filter(function (field) {
+    return field.type !== 'checkbox' || field.checked;
+  }).map(function (field) { return field.value; }).filter(Boolean);
+}
+
 /**
  * Use the submitted note, or derive one from capture notes when empty.
  * Prefix each capture note and truncate the combined result to limit;
@@ -157,7 +203,7 @@ export function composerHtml(draft, cfg, device, relation) {
         t('<label class="ts-field"><span>What you want to change and where</span>') +
           '<textarea rows="4" maxlength="' + cfg.limits.noteLength + '" data-note ' +
           'placeholder="' + placeholder + '"></textarea></label>' +
-        deviceHtml(device) + priorityHtml(draft.priority) + relation +
+        deviceHtml(device) + priorityHtml(draft.priority) + '<div data-collections></div>' + relation +
         t('<p class="ts-section-title">This is how the images will be sent</p>') +
         '<ol class="ts-grid" data-grid></ol>' +
         sentHtml(draft, cfg) +
@@ -205,6 +251,7 @@ export function composerChoices(fields, defaultDevice) {
     logs: !!fields.logs, events: !!fields.events,
     device: fields.device || defaultDevice,
     priority: priorityValue(fields.priority),
+    collections: fields.collections || [],
     parent: fields.parent || '',
     rejectParent: !!(fields.reject && fields.rejectShown)
   };
@@ -281,7 +328,20 @@ export class Composer {
     this.bar.root.appendChild(el);
     this.syncReject();
     this.refresh();
+    this.loadCollections();
     this.note.focus();
+  }
+
+  /** The menu arrives after the dialog opens: the page paid nothing for it. */
+  loadCollections() {
+    const self = this;
+    if (!this.api.collections) return Promise.resolve();
+    return this.api.collections().then(function (types) {
+      const slot = self.el && self.el.querySelector('[data-collections]');
+      if (!slot || !self.draft) return;
+      self.draft.collections = collectionChoices(types, self.draft.collections);
+      slot.innerHTML = collectionsHtml(types, self.draft.collections);
+    });
   }
 
   onNote() {
@@ -316,6 +376,11 @@ export class Composer {
     if (target.name === 'ts-priority') {
       this.draft.priority = priorityValue(target.value);
       this.drafts.save(this.draft);
+    }
+    if (target.matches('[data-collection]')) {
+      this.draft.collections = readCollections(this.el.querySelectorAll('[data-collection]'));
+      this.drafts.save(this.draft);
+      return;
     }
     if (!target.matches('[data-parent]')) return;
     this.draft.parent = target.value;
@@ -392,6 +457,7 @@ export class Composer {
     return composerChoices({
       device: valueOf(el, 'input[name="ts-device"]:checked'),
       priority: valueOf(el, '[data-priority]'),
+      collections: readCollections(el.querySelectorAll('[data-collection]')),
       parent: valueOf(el, '[data-parent]'),
       reject: checked(el, '[data-reject]'),
       rejectShown: !!(wrap && !wrap.hidden),

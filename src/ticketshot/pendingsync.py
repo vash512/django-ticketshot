@@ -41,7 +41,7 @@ def _tickets(listed):
     """Open tickets plus the `listed` keys, by key."""
     numbers = [n for n in map(keys.parse, listed) if n is not None]
     rows = (workflow.tickets().filter(Q(status__in=states.OPEN) | Q(number__in=numbers))
-            .select_related("parent").prefetch_related("history", "images"))
+            .select_related("parent").prefetch_related("history", "images", "collections__type"))
     return {ticket.key: ticket for ticket in rows}
 
 
@@ -111,6 +111,8 @@ def _title(ticket):
              f"`{report.code(ticket.trigger_path, 200)}`"]
     if report.priority_label(ticket):
         parts.insert(1, report.priority_label(ticket))
+    if report.collections_label(ticket):
+        parts.append(report.collections_label(ticket))
     if ticket.kind == states.Kind.RECORDING:
         parts.append(str(ticket.get_kind_display()))
     if ticket.source == states.Source.SKILL:

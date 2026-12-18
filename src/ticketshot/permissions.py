@@ -34,6 +34,14 @@ class BasePermissions:
         """Whether the user can view debug records."""
         return _active(user) and self._can_debug(user)
 
+    def can_collect(self, user):
+        """Whether the user can choose a ticket's collections and change them."""
+        return _active(user) and self._can_collect(user)
+
+    def can_manage_collections(self, user):
+        """Whether the user can create, rename, archive, and restore collections."""
+        return _active(user) and self._can_manage_collections(user)
+
     def show_bar(self, request):
         """Show the bar only to active signed-in users."""
         return _active(request.user) and self._show_bar(request)
@@ -60,6 +68,15 @@ class BasePermissions:
 
     def _can_debug(self, user):
         return False
+
+    # Derived from the others, so every class has them; override to narrow.
+    def _can_collect(self, user):
+        """By default, whoever creates, works on, or approves tickets."""
+        return bool(self._can_add(user) or self._can_work(user) or self._can_approve(user))
+
+    def _can_manage_collections(self, user):
+        """By default, the team."""
+        return bool(self._can_work(user))
 
 
 class StaffPermissions(BasePermissions):
@@ -138,6 +155,14 @@ def can_debug(user):
     return conf.permissions().can_debug(user)
 
 
+def can_collect(user):
+    return conf.permissions().can_collect(user)
+
+
+def can_manage_collections(user):
+    return conf.permissions().can_manage_collections(user)
+
+
 def flags(user):
     """Flags the bar and panel need for this user."""
     return {
@@ -147,6 +172,8 @@ def flags(user):
         "work": can_work(user),
         "approve": can_approve(user),
         "debug": can_debug(user),
+        "collect": can_collect(user),
+        "manageCollections": can_manage_collections(user),
     }
 
 

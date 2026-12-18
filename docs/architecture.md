@@ -31,6 +31,8 @@
 | **Pending file** | A Markdown file with a managed block of tickets, checkboxes, and notes. | `pendingfile`, `pendingsync`, `PENDING_FILE` |
 | **Mark** | A fingerprint of a ticket's status changes and app messages; a checkbox only counts while it matches. | `pendingsync.fingerprint` |
 | **Capture login** | A review-site user for captures from commands. | `capture`, `CAPTURE_LOGIN` |
+| **Collection** | A group of tickets the project defines (Sprint 12, Payments); "colección" in Spanish. | `models.Collection`, `grouping` |
+| **Collection type** | What a collection groups by (Sprint, Area). An exclusive type allows one of its collections per ticket. | `models.CollectionType` |
 
 ## Module map
 
@@ -56,6 +58,9 @@ Writing (one writer per thing):
 
 - `workflow.py`: statuses, comments, template, and commits, with the row locked.
 - `intake.py`: creates a `NewTicket` in one idempotent transaction.
+- `grouping.py`: collection types and collections (create, archive, restore)
+  and the slugs that name them; which tickets each holds changes only
+  through `workflow.set_collections`.
 
 Reading and presentation:
 
@@ -318,6 +323,49 @@ browser; `editor`, `composer`, `compare`, `ask`, and `bar` are the interface.
     reads every POST before any view, so a check in the view would protect
     nothing. After parsing, the count, unlisted or repeated files, and each
     size are checked before any file is read.
+
+- **Collections (owner's decision, 2026-12-17).** Tickets are grouped by
+  categories each project defines, not by a fixed list and not by a
+  sprint-only feature: a sprint is one use among others (area, client,
+  release).
+  - **Two levels, per project, in the separate database.** A collection
+    type (Sprint, Area) holds collections (Sprint 12, Payments). Both have a
+    stable slug and a name that may change. An **exclusive** type allows one
+    of its collections per ticket: adding another takes the ticket out of
+    the previous one (moving it to the next sprint), in the same change.
+  - **Still only a grouper.** Dates are optional and informative: nothing
+    moves tickets on its own, closes a sprint, or picks a current one.
+  - **Archived, never deleted.** An archived collection takes no new
+    tickets and leaves the bar's menu; it stays in filters, chips, and
+    history. A ticket can be added to or taken out of a collection whatever
+    its status, so approved work still says which sprint it belonged to.
+  - **One writer:** `workflow.set_collections` locks the ticket row and adds
+    one `collect` event naming what was added and removed with the
+    names they had then. A ticket created with collections records them in
+    its `created` event.
+  - **Permissions in the class (`PERMISSIONS`).** `can_collect` (choose them
+    when creating, change them afterwards) defaults to anyone who can
+    create, work, or approve: reviewers choose them in the bar for now, to
+    be revisited after trying it. `can_manage_collections` (types,
+    collections, archive) defaults to the team (`can_work`). A project
+    overrides `_can_collect` or `_can_manage_collections`.
+  - **The bar asks for the menu when the composer opens** (rule 13: the
+    project's pages pay nothing for it) and shows nothing when the user
+    cannot collect or the project has no collections.
+  - **Tables of their own.** `Ticket` gets no column, so a 0.4.0 server
+    sharing the database keeps creating tickets (without collections). The
+    submission fingerprint counts collections only when there are some, so
+    an older draft retried keeps its fingerprint.
+  - **Commands:** `ticketshot_collection` lists, creates, archives,
+    restores, and changes tickets' collections; `ticketshot_create
+    --collection` and `ticketshot_status --collection` choose and filter by
+    slug; the pending file names each ticket's collections.
+  - **Later: subcollections (owner's request, 2026-12-17).** A ticket is
+    already in several collections at once. A collection with an optional
+    parent (Bloque 1 inside Sprint Dic 2), its key unique within the
+    parent and the parent shown in chips, filters, and menus, waits;
+    meanwhile names carry the parent (`sprintdic2_bloque1`), which keys
+    allow.
 
 ## How it got here
 

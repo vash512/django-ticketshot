@@ -310,6 +310,10 @@ button:focus-visible, a:focus-visible, select:focus-visible, textarea:focus-visi
 .ts-sent { margin: 0 0 8px; padding-left: 18px; color: var(--ts-muted); }
 .ts-check { display: flex; align-items: center; gap: 8px; min-height: 44px; margin-top: 6px; cursor: pointer; }
 .ts-check input { width: 18px; height: 18px; accent-color: var(--ts-accent); }
+/* Collections of one type that allow several: a row of checkboxes. */
+.ts-collection-set { display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; margin-top: 8px; }
+.ts-collection-set .ts-check { margin-top: 0; }
+.ts-collection-type { flex-basis: 100%; font-size: 13px; color: var(--ts-muted); }
 .ts-warn { margin: 14px 0 0; color: var(--ts-accent); font-weight: 600; }
 .ts-error {
   margin: 12px 0 0; padding: 10px 12px;
@@ -493,7 +497,8 @@ a.ts-link { display: inline-block; }
   background: var(--ts-ink-2); color: var(--ts-text);
   font: 15px var(--ts-font);
 }
-.ts-sheet-body > .ts-field, .ts-sheet-body > .ts-fieldset, .ts-sheet-body > .ts-check { margin-top: 14px; }
+.ts-sheet-body > .ts-field, .ts-sheet-body > .ts-fieldset, .ts-sheet-body > .ts-check,
+.ts-sheet-body > [data-collections] > .ts-fieldset { margin-top: 14px; }
 .ts-sheet-body > .ts-field:first-child { margin-top: 0; }
 .ts-seg { display: flex; flex-wrap: wrap; gap: 6px; }
 .ts-seg-opt { position: relative; cursor: pointer; }

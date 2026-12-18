@@ -41,6 +41,7 @@ class StaffPermissionTests(TicketShotTestCase):
         self.assertEqual(config["can"], {
             "add": True, "view": False, "comment": True, "work": False,
             "approve": False, "debug": False,
+            "collect": True, "manageCollections": False,
         })
         ticket = self.raise_ticket()
         self.assertEqual(self.client.get("/__ticketshot/panel/").status_code, 403)
@@ -68,6 +69,7 @@ class StaffPermissionTests(TicketShotTestCase):
         self.assertEqual(permissions.flags(inactive), {
             "add": False, "view": False, "comment": False, "work": False,
             "approve": False, "debug": False,
+            "collect": False, "manageCollections": False,
         })
         self.client.force_login(inactive)
         self.assertIsNone(config_of(self.client.get("/page/")))
@@ -113,6 +115,7 @@ class ReplacementTests(TicketShotTestCase):
             self.assertEqual(permissions.flags(user), {
                 "add": False, "view": False, "comment": False, "work": False,
                 "approve": False, "debug": False,
+                "collect": False, "manageCollections": False,
             })
 
     def test_extending_view_does_not_extend_other_superuser_actions(self):
@@ -125,6 +128,7 @@ class ReplacementTests(TicketShotTestCase):
             self.assertEqual(permissions.flags(reviewer), {
                 "add": False, "view": True, "comment": False, "work": False,
                 "approve": False, "debug": False,
+                "collect": False, "manageCollections": False,
             })
             self.client.force_login(reviewer)
             self.assertEqual(self.client.get("/__ticketshot/panel/").status_code, 200)
@@ -201,6 +205,7 @@ class ReplacementTests(TicketShotTestCase):
             self.assertEqual(permissions.flags(user), {
                 "add": False, "view": False, "comment": True, "work": False,
                 "approve": False, "debug": False,
+                "collect": False, "manageCollections": False,
             })
             self.assertFalse(conf.permissions().can_add(user))
             self.assertFalse(permissions.show_bar(type("Request", (), {"user": user})()))

@@ -26,7 +26,7 @@ class PanelBoardTests(TicketShotTestCase):
         self.assertIn('data-targets="requested,approved"', html)
         self.assertIn("Sigue sin funcionar", html)
         self.assertIn(f'/__ticketshot/images/{self.review.images.get().pk}/', html)
-        self.assertIn('type="module" src="/static/ticketshot/bar-0.4.0/board.js', html)
+        self.assertIn('type="module" src="/static/ticketshot/bar-0.5.0/board.js', html)
         self.assertIn("Cola de revisión (<span data-review-count>1</span>)", html)
 
     def test_every_card_has_open_button_to_ticket_detail(self):
@@ -81,7 +81,9 @@ class PanelBoardTests(TicketShotTestCase):
                 project=conf.current().project, number=number, note=str(number), trigger_path="/page/")
         with CaptureQueriesContext(connections[conf.database()]) as captured:
             self.client.get("/__ticketshot/panel/")
-        self.assertEqual(len(captured), 7)
+        # Collections add two, whatever the number of cards: the filter's
+        # menu and every card's chips.
+        self.assertEqual(len(captured), 9)
 
     def test_queue_order_selection_and_permissions(self):
         first = self.client.get("/__ticketshot/panel/queue/").content.decode()

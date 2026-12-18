@@ -71,9 +71,10 @@ export function insertionIndex(orders, order) {
   return index < 0 ? orders.length : index;
 }
 
-/** The "View all" link of a closed column, keeping the server's priority filter. */
-export function archiveHref(filter, priority) {
-  return `?view=list&status=${filter}` + (priority ? `&priority=${encodeURIComponent(priority)}` : '');
+/** The "View all" link of a closed column, keeping the server's priority and collection filters. */
+export function archiveHref(filter, priority, collection) {
+  return `?view=list&status=${filter}` + (priority ? `&priority=${encodeURIComponent(priority)}` : '') +
+    (collection ? `&collection=${encodeURIComponent(collection)}` : '');
 }
 
 export function noteForMove(from, to) {
@@ -425,7 +426,8 @@ export class BoardController {
   showArchiveLink(column, status, count) {
     const more = column.querySelector('.tsp-more') || document.createElement('a');
     more.className = 'tsp-more';
-    more.href = archiveHref(archivedFilter(status), this.board.dataset.priorityFilter);
+    more.href = archiveHref(archivedFilter(status), this.board.dataset.priorityFilter,
+                           this.board.dataset.collectionFilter);
     more.textContent = t('View all ') + count;
     if (!more.isConnected) column.append(more);
   }

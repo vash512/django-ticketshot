@@ -61,6 +61,10 @@ class Ticket(models.Model):
     parent = models.ForeignKey(
         "self", verbose_name=_lazy("chained to"), null=True, blank=True,
         on_delete=models.SET_NULL, related_name="children")
+    # A table of its own: an older server sharing the database keeps inserting.
+    collections = models.ManyToManyField(
+        "Collection", verbose_name=_lazy("collections"), through="TicketCollection",
+        related_name="tickets", blank=True)
     # Draft ID: retries return the same ticket; skill tickets have no ID.
     client_id = models.CharField(_lazy("submission"), max_length=64, null=True, blank=True)
     submission_hash = models.CharField(_lazy("submission hash"), max_length=64, blank=True)
@@ -144,6 +148,79 @@ class Ticket(models.Model):
     @property
     def is_open(self):
         return states.is_open(self.status)
+
+
+class CollectionType(models.Model):
+    """What a project's collections group by, such as Sprint or Area."""
+
+    project = models.CharField(_lazy("project"), max_length=60, db_index=True)
+    slug = models.SlugField(_lazy("key"), max_length=40)
+    name = models.CharField(_lazy("name"), max_length=80)
+    # One of its collections per ticket: adding another moves the ticket.
+    exclusive = models.BooleanField(_lazy("one per ticket"), default=False)
+    position = models.PositiveSmallIntegerField(_lazy("order"), default=0)
+
+    class Meta:
+        verbose_name = _lazy("collection type")
+        verbose_name_plural = _lazy("collection types")
+        ordering = ["position", "name", "id"]
+        constraints = [
+            models.UniqueConstraint(fields=["project", "slug"],
+                                    name="ticketshot_collectiontype_project_slug"),
+        ]
+
+    def __str__(self):
+        return self.name
+
+
+class Collection(models.Model):
+    """A group of tickets the project defines: a sprint, an area, a client."""
+
+    project = models.CharField(_lazy("project"), max_length=60, db_index=True)
+    type = models.ForeignKey(CollectionType, verbose_name=_lazy("type"), on_delete=models.PROTECT,
+                             related_name="collections")
+    slug = models.SlugField(_lazy("key"), max_length=40)
+    name = models.CharField(_lazy("name"), max_length=120)
+    # Informative only: nothing moves tickets by date.
+    starts_on = models.DateField(_lazy("starts"), null=True, blank=True)
+    ends_on = models.DateField(_lazy("ends"), null=True, blank=True)
+    # Archived instead of deleted: history and filters keep it.
+    archived = models.BooleanField(_lazy("archived"), default=False, db_index=True)
+    created_at = models.DateTimeField(_lazy("created"), auto_now_add=True)
+
+    class Meta:
+        verbose_name = _lazy("collection")
+        verbose_name_plural = _lazy("collections")
+        ordering = ["name", "id"]
+        constraints = [
+            models.UniqueConstraint(fields=["project", "slug"],
+                                    name="ticketshot_collection_project_slug"),
+        ]
+
+    def __str__(self):
+        return self.name
+
+    def as_event(self):
+        """How history remembers it, whatever it is called later."""
+        return {"slug": self.slug, "name": self.name, "type": self.type.name}
+
+
+class TicketCollection(models.Model):
+    """A ticket in a collection; changed only by `workflow.set_collections`."""
+
+    ticket = models.ForeignKey(Ticket, verbose_name=_lazy("ticket"), on_delete=models.CASCADE,
+                               related_name="memberships")
+    collection = models.ForeignKey(Collection, verbose_name=_lazy("collection"),
+                                   on_delete=models.PROTECT, related_name="memberships")
+    added_at = models.DateTimeField(_lazy("added"), auto_now_add=True)
+
+    class Meta:
+        verbose_name = _lazy("ticket in a collection")
+        verbose_name_plural = _lazy("tickets in collections")
+        constraints = [
+            models.UniqueConstraint(fields=["ticket", "collection"],
+                                    name="ticketshot_ticketcollection_once"),
+        ]
 
 
 class TicketImage(models.Model):
